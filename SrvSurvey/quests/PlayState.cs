@@ -410,8 +410,8 @@ internal class PlayState : Data
             else if (line.StartsWith("obj:", StringComparison.OrdinalIgnoreCase))
             {
                 msg.obj = JsonConvert.DeserializeObject<HashSet<string>>(line.Substring("obj:".Length));
-                var bad = msg.obj?.FirstOrDefault(o => o.Length < 2 || (o[0] != '+' && o[0] != '-'));
-                if (bad != null) throw new Exception($"Objective '{bad}' must start with '+' or '-', in: {Path.GetFileName(filepath)}");
+                var bad = msg.obj?.FirstOrDefault(o => o.Length < 2 || (o[0] != '+' && o[0] != '-' && o[0] != '^'));
+                if (bad != null) throw new Exception($"Objective '{bad}' must start with '+', '-' or '^', in: {Path.GetFileName(filepath)}");
             }
             else
             {

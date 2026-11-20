@@ -330,7 +330,7 @@ public class PlayQuest
         if (pm == null) throw new Exception($"Message not found, id: {msgId}");
         var chapterId = pm.chapter!;
 
-        // add tags, and show or hide objectives defined by the message (before the chapter's onMsgRead, so it can override)
+        // add tags, and show, hide or complete objectives defined by the message (before the chapter's onMsgRead, so it can override)
         var defMsg = quest.msgs.Find(m => m.id == msgId);
         if (defMsg?.tags?.Count > 0)
         {
@@ -340,7 +340,12 @@ public class PlayQuest
         if (defMsg?.obj?.Count > 0)
         {
             foreach (var o in defMsg.obj)
-                this.setObjectives([o.Substring(1)], o[0] == '+' ? PlayObjective.State.visible : PlayObjective.State.hidden);
+                this.setObjectives([o.Substring(1)], o[0] switch
+                {
+                    '+' => PlayObjective.State.visible,
+                    '^' => PlayObjective.State.complete,
+                    _ => PlayObjective.State.hidden,
+                });
         }
 
         var chapter = chapters.FirstOrDefault(c => c.id == chapterId);
