@@ -182,8 +182,32 @@ public class PlayQuest
         PlayState.updateUI(null);
     }
 
+    /// <summary> Script files with names starting with '_' are libraries: they can be loaded with `require` but cannot be started as chapters </summary>
+    public static bool isLibrary(string id) => id.StartsWith('_');
+
+    /// <summary> Cached source code for library files, by id </summary>
+    private readonly Dictionary<string, string> librarySrcs = [];
+
+    /// <summary> Returns the source code of a library file, downloading it if needed </summary>
+    public async Task<string> getLibrarySrc(string libId)
+    {
+        if (!isLibrary(libId)) throw new Exception($"Only library files (names starting with '_') can be loaded with require: '{libId}'");
+
+        if (librarySrcs.TryGetValue(libId, out var cached)) return cached;
+
+        var src = dev
+            ? quest.chapters.GetValueOrDefault(libId)
+            : await Game.rcc.getQuestChapter(parent.fid, publisher, id, ver, libId);
+
+        if (string.IsNullOrWhiteSpace(src)) throw new Exception($"Library not found: '{libId}.lua'");
+
+        librarySrcs[libId] = src;
+        return src;
+    }
+
     public void startChapter(string id)
     {
+        if (isLibrary(id)) throw new Exception($"Cannot start library file '{id}' as a chapter");
         chaptersToStart.Add(id);
         dirty = true;
     }
@@ -306,6 +330,19 @@ public class PlayQuest
         if (pm == null) throw new Exception($"Message not found, id: {msgId}");
         var chapterId = pm.chapter!;
 
+        // add tags, and show or hide objectives defined by the message (before the chapter's onMsgRead, so it can override)
+        var defMsg = quest.msgs.Find(m => m.id == msgId);
+        if (defMsg?.tags?.Count > 0)
+        {
+            tags.AddRange(defMsg.tags);
+            dirty = true;
+        }
+        if (defMsg?.obj?.Count > 0)
+        {
+            foreach (var o in defMsg.obj)
+                this.setObjectives([o.Substring(1)], o[0] == '+' ? PlayObjective.State.visible : PlayObjective.State.hidden);
+        }
+
         var chapter = chapters.FirstOrDefault(c => c.id == chapterId);
         if (chapter == null)
             Game.log($"Bad chapter id: {id}");
@@ -327,6 +364,36 @@ public class PlayQuest
         await chapter.invokeMessageAction(msgId, actionId);
     }
 
+    public void setObjectives(string[] ids, PlayObjective.State? newState, int current = -1, int total = -1)
+    {
+        Game.log($"[{id}] PQ.setObjectives: ({newState}, {current}, {total}) => [{string.Join(", ", ids)}]");
+
+        var dirty = false;
+        foreach (var id in ids)
+        {
+            if (id == null) continue;
+            if (!this.quest.objectives.ContainsKey(id)) throw new Exception($"Unknown objective ID: {id}");
+
+            var obj = this.objectives.init(id);
+
+            if (obj.state != newState && newState.HasValue)
+            {
+                obj.state = newState.Value;
+                dirty = true;
+            }
+            if (obj.current != current && current >= 0)
+            {
+                obj.current = current;
+                dirty = true;
+            }
+            if (obj.total != total && total >= 0)
+            {
+                obj.total = total;
+                dirty = true;
+            }
+        }
+        this.dirty |= dirty;
+    }
 
     public void keepLast(HashSet<string> names)
     {

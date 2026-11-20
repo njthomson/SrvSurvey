@@ -23,6 +23,13 @@ public class PlayChapter
     private HashSet<string> varNames = [];
     private List<Action> pending = [];
 
+    /// <summary> Values returned by library files loaded via `require`, by library id </summary>
+    private Dictionary<string, LuaValue> loadedLibs = [];
+    /// <summary> Library ids currently being loaded (to detect circular requires) </summary>
+    private HashSet<string> loadingLibs = [];
+    /// <summary> Names of globals defined by library files. These are not chapter state and are never persisted </summary>
+    private HashSet<string> libNames = [];
+
     #region data members
 
     public required string id;
@@ -75,6 +82,9 @@ public class PlayChapter
         if (string.IsNullOrWhiteSpace(src)) { Debugger.Break(); throw new Exception($"No code for: '{this.id}' ?"); }
 
         // prep state
+        loadedLibs.Clear();
+        loadingLibs.Clear();
+        libNames.Clear();
         state = LuaState.Create();
         state.Environment["chapterId"] = this.id;
         await prepScriptLibraries();
@@ -101,11 +111,16 @@ public class PlayChapter
             journalFuncs.Add(name);
         }
 
-        // capture variable names (anything added since priorNames that is not a function)
+        // capture variable names (anything added since priorNames that is not a function, nor defined by a library)
         varNames = env
             .Where(x => x.Key.Type == LuaValueType.String && x.Value.Type != LuaValueType.Function && !priorNames.Contains(x.Key))
             .Select(x => x.Key.Read<string>())
+            .Where(name => !libNames.Contains(name))
             .ToHashSet();
+
+        // drop any persisted values for names now owned by a library, so they cannot override library values
+        foreach (var name in libNames)
+            vars.Remove(name);
 
         // push first: to preserve prior values, then pull: to capture anything new
         pushScriptVars();
@@ -118,7 +133,7 @@ public class PlayChapter
     {
         state.OpenStandardLibraries(); // <-- REVISIT
 
-        // re-map 'print' to our own lodding
+        // re-map 'print' to our own logging
         state.Environment["print"] = new LuaFunction("func1", (context, ct) =>
         {
             var args = context.Arguments.ToArray().Select(x => x.ToString()).ToList();
@@ -136,11 +151,55 @@ function arrlen(tt)
     return count
 end");
 
+        // replace the standard `require` with one that loads quest library files (names starting with '_')
+        state.Environment["require"] = new LuaFunction("require", async (context, ct) =>
+        {
+            var libId = context.GetArgument<string>(0);
+            var value = await requireLibrary(libId, ct);
+            return context.Return(value);
+        });
+
         // add our own library methods
         state.Environment["quest"] = new script.Quest(this.pq);
         state.Environment["objective"] = new script.Objective(this.pq);
         state.Environment["chapter"] = new script.Chapter(this);
         state.Environment["cmdr"] = new script.Cmdr(this);
+    }
+
+    /// <summary> Runs a library file once per chapter state, returning (and caching) whatever value it returns </summary>
+    private async Task<LuaValue> requireLibrary(string libId, CancellationToken ct)
+    {
+        if (libId.EndsWith(".lua", StringComparison.OrdinalIgnoreCase))
+            libId = libId[..^4];
+
+        if (loadedLibs.TryGetValue(libId, out var loaded)) return loaded;
+        if (!loadingLibs.Add(libId)) throw new Exception($"Circular require of library: '{libId}' (from chapter: {this.id})");
+
+        try
+        {
+            var src = await pq.getLibrarySrc(libId);
+            Game.log($"[{pq.id}/{id}] require: {libId}");
+
+            // track globals the library defines, so they are not treated as chapter state
+            var env = state.Environment;
+            var namesBefore = env.Select(x => x.Key).ToHashSet();
+
+            var libClosure = state.Load(src, $"@{libId}.lua");
+            var results = await state.CallAsync(libClosure, [], ct);
+
+            foreach (var (key, _) in env)
+                if (key.Type == LuaValueType.String && !namesBefore.Contains(key))
+                    libNames.Add(key.Read<string>());
+
+            // as per standard Lua: a library returning nothing is recorded as `true`
+            var value = results.Length > 0 && results[0] != LuaValue.Nil ? results[0] : (LuaValue)true;
+            loadedLibs[libId] = value;
+            return value;
+        }
+        finally
+        {
+            loadingLibs.Remove(libId);
+        }
     }
 
     /// <summary> Pull variable values into a dictionary, ready for saving.
@@ -159,7 +218,8 @@ end");
         if (state == null) return;
 
         foreach (var (key, value) in vars)
-            state.Environment[key] = value;
+            if (!libNames.Contains(key))
+                state.Environment[key] = value;
     }
 
     public async Task start()

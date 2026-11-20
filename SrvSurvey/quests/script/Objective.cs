@@ -13,35 +13,10 @@ public partial class Objective
         this.pq = pq;
     }
 
-    private void setState(string[] ids, PlayObjective.State? newState, int current = -1, int total = -1)
+    internal void setState(string[] ids, PlayObjective.State? newState, int current = -1, int total = -1)
     {
         Game.log($"[{pq.id}] SO.setState: ({newState}, {current}, {total}) => [{string.Join(", ", ids)}]");
-
-        var dirty = false;
-        foreach (var id in ids)
-        {
-            if (id == null) continue;
-            if (!pq.quest.objectives.ContainsKey(id)) throw new Exception($"Unknown objective ID: {id}");
-
-            var obj = pq.objectives.init(id);
-
-            if (obj.state != newState && newState.HasValue)
-            {
-                obj.state = newState.Value;
-                dirty = true;
-            }
-            if (obj.current != current && current >= 0)
-            {
-                obj.current = current;
-                dirty = true;
-            }
-            if (obj.total != total && total >= 0)
-            {
-                obj.total = total;
-                dirty = true;
-            }
-        }
-        pq.dirty |= dirty;
+        this.pq.setObjectives(ids, newState, current, total);
     }
 
     [LuaMember]

@@ -164,7 +164,7 @@ internal class PlayState : Data
             startTime = DateTime.UtcNow,
             // quest must be null, so we download from the server
         };
-        pq.chapters = q.chapters.Keys.Select(id => new PlayChapter(id, pq)).ToHashSet(); // what about this?
+        pq.chapters = q.chapters.Keys.Where(id => !PlayQuest.isLibrary(id)).Select(id => new PlayChapter(id, pq)).ToHashSet(); // what about this?
 
         await initQuest(pq, true);
 
@@ -297,6 +297,12 @@ internal class PlayState : Data
         foreach (var filepath in msgFiles)
             dq.msgs.Add(parseMsgMd(filepath));
 
+        // validate objectives referenced by messages exist in quest.json
+        foreach (var msg in dq.msgs)
+            foreach (var o in msg.obj ?? [])
+                if (!dq.objectives.ContainsKey(o.Substring(1)))
+                    throw new Exception($"Unknown objective '{o.Substring(1)}' in: {msg.id}.md");
+
         // import strings from .json files?
         var stringsPath = Path.Combine(folder, "strings.json");
         if (File.Exists(stringsPath))
@@ -318,13 +324,17 @@ internal class PlayState : Data
         {
             var filename = Path.GetFileNameWithoutExtension(filepath);
             var src = File.ReadAllText(filepath);
+            // (libraries are published alongside chapters, but are not chapters themselves)
             dq.chapters[filename] = src;
-            pq.chapters.Add(new PlayChapter(filename, pq));
+            if (!PlayQuest.isLibrary(filename))
+                pq.chapters.Add(new PlayChapter(filename, pq));
         }
 
         // validate data from json
         if (!dq.chapters.ContainsKey(dq.firstChapter))
             throw new Exception($"First chapter script not found: {dq.firstChapter}.lua");
+        if (PlayQuest.isLibrary(dq.firstChapter))
+            throw new Exception($"First chapter cannot be a library file (names starting with '_'): {dq.firstChapter}.lua");
 
         // "publish" the quest srcs into a json file for later use
         var questJson = JsonConvert.SerializeObject(dq, Formatting.Indented);
@@ -396,6 +406,12 @@ internal class PlayState : Data
             else if (line.StartsWith("tags:", StringComparison.OrdinalIgnoreCase))
             {
                 msg.tags = JsonConvert.DeserializeObject<HashSet<string>>(line.Substring("tags:".Length));
+            }
+            else if (line.StartsWith("obj:", StringComparison.OrdinalIgnoreCase))
+            {
+                msg.obj = JsonConvert.DeserializeObject<HashSet<string>>(line.Substring("obj:".Length));
+                var bad = msg.obj?.FirstOrDefault(o => o.Length < 2 || (o[0] != '+' && o[0] != '-'));
+                if (bad != null) throw new Exception($"Objective '{bad}' must start with '+' or '-', in: {Path.GetFileName(filepath)}");
             }
             else
             {
