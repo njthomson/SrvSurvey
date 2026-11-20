@@ -38,6 +38,11 @@ public class DefQuest
     public List<DefMsg> msgs = [];
     /// <summary> A map of chapter IDs to their script code </summary>
     public Dictionary<string, string> chapters = [];
+    /// <summary> A map of asset file names (eg: images) to the SHA-256 hash of their contents </summary>
+    public Dictionary<string, string> assets = [];
+
+    /// <summary> The largest allowed size of any single asset file </summary>
+    public const int maxAssetBytes = 2 * 1024 * 1024;
 
     public override string ToString()
     {

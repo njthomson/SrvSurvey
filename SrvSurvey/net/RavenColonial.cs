@@ -504,9 +504,48 @@ class RavenColonial
         var json2 = await response.Content.ReadAsStringAsync();
 
         Game.log($"RCC.publishQuest: HTTP:{(int)response.StatusCode}({response.StatusCode}) {response.ReasonPhrase}");
-        if (!response.IsSuccessStatusCode) Debugger.Break();
+        if (!response.IsSuccessStatusCode)
+        {
+            Game.log($"RCC.publishQuest: {json2}");
+            Debugger.Break();
+            return $"{response.ReasonPhrase}: {json2}";
+        }
 
         return response.ReasonPhrase ?? "?";
+    }
+
+    /// <summary> Returns which of the given asset hashes are not yet stored on the server, or null if the request failed </summary>
+    public async Task<string[]?> getMissingQuestAssets(string fid, string publisher, string id, IEnumerable<string> hashes)
+    {
+        var body = new StringContent(JsonConvert.SerializeObject(hashes), Encoding.UTF8, "application/json");
+        body.Headers.addIf("rcc-key", this.getApiKey(fid));
+
+        var response = await RavenColonial.client.PostAsync($"{svcUri}/api/quest/{Uri.EscapeDataString(publisher)}/{Uri.EscapeDataString(id)}/assets/missing", body);
+        var json = await response.Content.ReadAsStringAsync();
+        Game.log($"RCC.getMissingQuestAssets: HTTP:{(int)response.StatusCode}({response.StatusCode}) {response.ReasonPhrase}");
+        if (!response.IsSuccessStatusCode)
+        {
+            Game.log($"RCC.getMissingQuestAssets: {json}");
+            return null;
+        }
+
+        return JsonConvert.DeserializeObject<string[]>(json);
+    }
+
+    /// <summary> Uploads an asset's raw bytes. Returns null on success, otherwise an error message </summary>
+    public async Task<string?> uploadQuestAsset(string fid, string publisher, string id, string hash, byte[] bytes)
+    {
+        var body = new ByteArrayContent(bytes);
+        body.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        body.Headers.addIf("rcc-key", this.getApiKey(fid));
+
+        var response = await RavenColonial.client.PutAsync($"{svcUri}/api/quest/{Uri.EscapeDataString(publisher)}/{Uri.EscapeDataString(id)}/asset/{Uri.EscapeDataString(hash)}", body);
+        Game.log($"RCC.uploadQuestAsset: HTTP:{(int)response.StatusCode}({response.StatusCode}) {response.ReasonPhrase}");
+        if (response.IsSuccessStatusCode) return null;
+
+        var txt = await response.Content.ReadAsStringAsync();
+        Game.log($"RCC.uploadQuestAsset: {txt}");
+        return $"{response.ReasonPhrase}: {txt}";
     }
 
     public async Task<List<DefQuest>> getPublishedQuests(string fid)
@@ -650,6 +689,18 @@ class RavenColonial
 
         var text = await response.Content.ReadAsStringAsync();
         return text;
+    }
+
+    public async Task<byte[]?> getQuestAsset(string fid, string publisher, string id, string hash)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, $"{svcUri}/api/quest/{Uri.EscapeDataString(publisher)}/{Uri.EscapeDataString(id)}/asset/{Uri.EscapeDataString(hash)}");
+        req.Headers.addIf("rcc-key", this.getApiKey(fid));
+
+        var response = await RavenColonial.client.SendAsync(req);
+        Game.log($"RCC.getQuestAsset: HTTP:{(int)response.StatusCode}({response.StatusCode}) {response.ReasonPhrase}");
+        if (!response.IsSuccessStatusCode) return null;
+
+        return await response.Content.ReadAsByteArrayAsync();
     }
 
     public async Task<AtlasRoute?> getAtlasRoute(Guid routeId, int maxTimeSeconds = 60)

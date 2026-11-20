@@ -98,6 +98,9 @@ internal class PlayState : Data
 
         Game.log(ps.activeQuests.Select(pq => $"{pq.id}: {pq.quest.title}").formatWithHeader($"Initialized {ps.activeQuests.Count} active quests"));
 
+        // remove cached assets for quests no longer active, or files no longer used by them
+        QuestAssets.sweep(fid, ps.activeQuests);
+
         return ps;
     }
 
@@ -200,7 +203,10 @@ internal class PlayState : Data
 
             // update server if not a devQuest
             if (success)
+            {
                 this.activeQuests.Remove(pq);
+                QuestAssets.clear(pq);
+            }
             else
                 Debugger.Break(); // would this ever happen?
         }
@@ -211,6 +217,7 @@ internal class PlayState : Data
             this.devQuest = null;
             this.Save(true);
             this.activeQuests.Remove(pq);
+            QuestAssets.clear(pq);
         }
         else
         {
@@ -303,6 +310,19 @@ internal class PlayState : Data
                 if (!dq.objectives.ContainsKey(o.Substring(1)))
                     throw new Exception($"Unknown objective '{o.Substring(1)}' in: {msg.id}.md");
 
+        // validate and hash images referenced by messages
+        var assetBytes = new Dictionary<string, byte[]>();
+        foreach (var msg in dq.msgs)
+        {
+            foreach (var name in msg.allImages)
+            {
+                if (assetBytes.ContainsKey(name)) continue;
+                var bytes = QuestAssets.readAndValidate(folder, name, msg.id);
+                assetBytes[name] = bytes;
+                dq.assets[name] = QuestAssets.hash(bytes);
+            }
+        }
+
         // import strings from .json files?
         var stringsPath = Path.Combine(folder, "strings.json");
         if (File.Exists(stringsPath))
@@ -317,6 +337,15 @@ internal class PlayState : Data
             watchFolder = folder,
             startTime = DateTime.UtcNow,
         };
+
+        // if replacing a different dev quest, remove its cached assets
+        if (devQuest != null && (devQuest.publisher != pq.publisher || devQuest.id != pq.id))
+            QuestAssets.clear(devQuest);
+
+        // copy images into the cache, and remove any no longer used
+        foreach (var (name, bytes) in assetBytes)
+            QuestAssets.addToCache(pq, name, dq.assets[name], bytes);
+        QuestAssets.prune(pq);
 
         // import chapter scripts
         var scriptFiles = Directory.GetFiles(folder, "*.lua");
@@ -412,6 +441,17 @@ internal class PlayState : Data
                 msg.obj = JsonConvert.DeserializeObject<HashSet<string>>(line.Substring("obj:".Length));
                 var bad = msg.obj?.FirstOrDefault(o => o.Length < 2 || (o[0] != '+' && o[0] != '-' && o[0] != '^'));
                 if (bad != null) throw new Exception($"Objective '{bad}' must start with '+', '-' or '^', in: {Path.GetFileName(filepath)}");
+            }
+            else if (line.StartsWith("img:", StringComparison.OrdinalIgnoreCase))
+            {
+                // (files are validated and hashed by sideLoad)
+                msg.img = JsonConvert.DeserializeObject<List<string>>(line.Substring("img:".Length));
+            }
+            else if (line.StartsWith("fromImg:", StringComparison.OrdinalIgnoreCase))
+            {
+                // (accepts "name.png" or name.png - files are validated and hashed by sideLoad)
+                var value = line.Substring("fromImg:".Length).Trim();
+                msg.fromImg = value.StartsWith('"') ? JsonConvert.DeserializeObject<string>(value) : value;
             }
             else
             {

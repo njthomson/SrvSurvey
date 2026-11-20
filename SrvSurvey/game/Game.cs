@@ -19,11 +19,11 @@ namespace SrvSurvey.game
     {
         static Game()
         {
+            Game.logs = new List<string>();
 #if DEBUG
             // This stops logging code from starting up when custom controls are created in Visual Studio designer
             if (Process.GetCurrentProcess().ProcessName != "SrvSurvey") return;
 #endif
-            Game.logs = new List<string>();
             Game.logPath = prepLogFile();
             Game.log($"SrvSurvey version: {Program.releaseVersion}, isAppStoreBuild: {Program.isAppStoreBuild}");
             Game.log($"New log file: {Game.logPath}");

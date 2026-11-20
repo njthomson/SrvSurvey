@@ -257,8 +257,24 @@ namespace SrvSurvey.forms
             var rslt = MessageBox.Show(this, "This will clobber the previously published version.\r\n\r\nAre you sure?", "Publish quest?", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (rslt == DialogResult.Yes)
             {
-                menuStatus.Text = $"Publishing ... ({DateTime.Now:T})";
-                Game.rcc.publishQuest(pq.parent.fid, pq.quest).continueOnMain(this, status =>
+                var pqPublish = pq;
+                Task.Run(async () =>
+                {
+                    try
+                    {
+                        // upload any images the server does not have yet, then publish
+                        var error = await QuestAssets.uploadMissingAsync(pqPublish, msg => this.BeginInvoke(() => menuStatus.Text = msg));
+                        if (error != null) return error;
+
+                        this.BeginInvoke(() => menuStatus.Text = $"Publishing ... ({DateTime.Now:T})");
+                        return await Game.rcc.publishQuest(pqPublish.parent.fid, pqPublish.quest);
+                    }
+                    catch (Exception ex)
+                    {
+                        Game.log($"Publish failed: {ex}");
+                        return $"Publish failed: {ex.Message}";
+                    }
+                }).continueOnMain(this, status =>
                 {
                     menuStatus.Text = $"{status} ({DateTime.Now:T})";
                 }).justDoIt();
