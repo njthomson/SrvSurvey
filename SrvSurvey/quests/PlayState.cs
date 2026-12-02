@@ -80,6 +80,14 @@ internal class PlayState : Data
             foreach (var pq in loadedQuests)
             {
                 if (pq.quest == null) { Debugger.Break(); continue; } // TODO: maybe throw or warn?
+
+                // silently ignore quests needing a newer build (eg: when a newer build is used on another PC). Their state is never saved from here, so progress is not disturbed.
+                if (!pq.quest.isSupported)
+                {
+                    Game.log($"Ignoring quest needing a newer build: {pq.publisher} / {pq.id} (platformVersion: {pq.quest.platformVersion} > {DefQuest.currentPlatformVersion})");
+                    continue;
+                }
+
                 await ps.initQuest(pq, false);
             }
 
@@ -97,6 +105,9 @@ internal class PlayState : Data
         }
 
         Game.log(ps.activeQuests.Select(pq => $"{pq.id}: {pq.quest.title}").formatWithHeader($"Initialized {ps.activeQuests.Count} active quests"));
+
+        // remove cached assets for quests no longer active, or files no longer used by them
+        QuestAssets.sweep(fid, ps.activeQuests);
 
         return ps;
     }
@@ -164,7 +175,7 @@ internal class PlayState : Data
             startTime = DateTime.UtcNow,
             // quest must be null, so we download from the server
         };
-        pq.chapters = q.chapters.Keys.Select(id => new PlayChapter(id, pq)).ToHashSet(); // what about this?
+        pq.chapters = q.chapters.Keys.Where(id => !PlayQuest.isLibrary(id)).Select(id => new PlayChapter(id, pq)).ToHashSet(); // what about this?
 
         await initQuest(pq, true);
 
@@ -181,6 +192,7 @@ internal class PlayState : Data
         var loadedQuests = await Game.rcc.loadCmdrQuests(fid, game.RavenColonial.QuestState.active);
         var pq = loadedQuests.FirstOrDefault(q => q.publisher == publisher && q.id == id);
         if (pq == null) throw new Exception($"Cannot find quest by: {publisher} / {id}");
+        if (!pq.quest.isSupported) throw new Exception($"Quest needs a newer version of SrvSurvey: {publisher} / {id}");
         Game.log($"Resuming quest: {pq.publisher} / {pq.id} / {pq.ver}");
 
         await initQuest(pq, false);
@@ -200,7 +212,10 @@ internal class PlayState : Data
 
             // update server if not a devQuest
             if (success)
+            {
                 this.activeQuests.Remove(pq);
+                QuestAssets.clear(pq);
+            }
             else
                 Debugger.Break(); // would this ever happen?
         }
@@ -211,6 +226,7 @@ internal class PlayState : Data
             this.devQuest = null;
             this.Save(true);
             this.activeQuests.Remove(pq);
+            QuestAssets.clear(pq);
         }
         else
         {
@@ -297,6 +313,25 @@ internal class PlayState : Data
         foreach (var filepath in msgFiles)
             dq.msgs.Add(parseMsgMd(filepath));
 
+        // validate objectives referenced by messages exist in quest.json
+        foreach (var msg in dq.msgs)
+            foreach (var o in msg.obj ?? [])
+                if (!dq.objectives.ContainsKey(o.Substring(1)))
+                    throw new Exception($"Unknown objective '{o.Substring(1)}' in: {msg.id}.md");
+
+        // validate and hash images referenced by messages
+        var assetBytes = new Dictionary<string, byte[]>();
+        foreach (var msg in dq.msgs)
+        {
+            foreach (var name in msg.allImages)
+            {
+                if (assetBytes.ContainsKey(name)) continue;
+                var bytes = QuestAssets.readAndValidate(folder, name, msg.id);
+                assetBytes[name] = bytes;
+                dq.assets[name] = QuestAssets.hash(bytes);
+            }
+        }
+
         // import strings from .json files?
         var stringsPath = Path.Combine(folder, "strings.json");
         if (File.Exists(stringsPath))
@@ -312,19 +347,32 @@ internal class PlayState : Data
             startTime = DateTime.UtcNow,
         };
 
+        // if replacing a different dev quest, remove its cached assets
+        if (devQuest != null && (devQuest.publisher != pq.publisher || devQuest.id != pq.id))
+            QuestAssets.clear(devQuest);
+
+        // copy images into the cache, and remove any no longer used
+        foreach (var (name, bytes) in assetBytes)
+            QuestAssets.addToCache(pq, name, dq.assets[name], bytes);
+        QuestAssets.prune(pq);
+
         // import chapter scripts
         var scriptFiles = Directory.GetFiles(folder, "*.lua");
         foreach (var filepath in scriptFiles)
         {
             var filename = Path.GetFileNameWithoutExtension(filepath);
             var src = File.ReadAllText(filepath);
+            // (libraries are published alongside chapters, but are not chapters themselves)
             dq.chapters[filename] = src;
-            pq.chapters.Add(new PlayChapter(filename, pq));
+            if (!PlayQuest.isLibrary(filename))
+                pq.chapters.Add(new PlayChapter(filename, pq));
         }
 
         // validate data from json
         if (!dq.chapters.ContainsKey(dq.firstChapter))
             throw new Exception($"First chapter script not found: {dq.firstChapter}.lua");
+        if (PlayQuest.isLibrary(dq.firstChapter))
+            throw new Exception($"First chapter cannot be a library file (names starting with '_'): {dq.firstChapter}.lua");
 
         // "publish" the quest srcs into a json file for later use
         var questJson = JsonConvert.SerializeObject(dq, Formatting.Indented);
@@ -396,6 +444,23 @@ internal class PlayState : Data
             else if (line.StartsWith("tags:", StringComparison.OrdinalIgnoreCase))
             {
                 msg.tags = JsonConvert.DeserializeObject<HashSet<string>>(line.Substring("tags:".Length));
+            }
+            else if (line.StartsWith("obj:", StringComparison.OrdinalIgnoreCase))
+            {
+                msg.obj = JsonConvert.DeserializeObject<HashSet<string>>(line.Substring("obj:".Length));
+                var bad = msg.obj?.FirstOrDefault(o => o.Length < 2 || (o[0] != '+' && o[0] != '-' && o[0] != '^'));
+                if (bad != null) throw new Exception($"Objective '{bad}' must start with '+', '-' or '^', in: {Path.GetFileName(filepath)}");
+            }
+            else if (line.StartsWith("img:", StringComparison.OrdinalIgnoreCase))
+            {
+                // (files are validated and hashed by sideLoad)
+                msg.img = JsonConvert.DeserializeObject<List<string>>(line.Substring("img:".Length));
+            }
+            else if (line.StartsWith("fromImg:", StringComparison.OrdinalIgnoreCase))
+            {
+                // (accepts "name.png" or name.png - files are validated and hashed by sideLoad)
+                var value = line.Substring("fromImg:".Length).Trim();
+                msg.fromImg = value.StartsWith('"') ? JsonConvert.DeserializeObject<string>(value) : value;
             }
             else
             {

@@ -402,8 +402,8 @@ namespace SrvSurvey.game
 
             PlotBuildCommodities.startPending();
 
-            // fetch latest numbers first
-            var fc = await Game.rcc.getFC(marketFile.MarketId);
+            // push market buy/sell orders first, which will return latest cargo numbers
+            var fc = await Game.rcc.setFCMarketOrders(this.fid, marketFile);
             Game.log($"updateFromMarketFC: Checking FC cargo against market: {fc?.marketId} : {fc?.displayName} ({fc?.name})");
             if (fc == null)
             {
@@ -485,7 +485,7 @@ namespace SrvSurvey.game
             var mapFinal = new Dictionary<string, double>();
             foreach (var name in cargo.Keys) mapFinal.init(name);
 
-            var allCosts = Game.rcc.loadDefaultCosts();
+            var allCosts = ColonyCost2.allCosts;
             foreach (var site in allCosts)
             {
                 var map = new Dictionary<string, double>();

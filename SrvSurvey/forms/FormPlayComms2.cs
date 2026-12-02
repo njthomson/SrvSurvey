@@ -56,9 +56,12 @@ internal class FormPlayComms2 : BaseFormZippy
     private static List<DefQuest>? publishedQuests;
     private static List<QuestCmdrStatus> cmdrQuests = [];
     private static string? lastFID;
+    /// <summary> Message images (thumbnails and the one full-size image), released when we close </summary>
+    private readonly QuestImages images;
 
     public FormPlayComms2() : base()
     {
+        images = new QuestImages(this);
         this.Font = GameColors.Fonts.arial_12;
         this.ForeColor = C.orange;
         this.Size = new(800, 800);
@@ -171,6 +174,7 @@ internal class FormPlayComms2 : BaseFormZippy
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         base.OnFormClosed(e);
+        images.Dispose();
 
         if (Elite.isGameRunning && !Elite.eliteMinimized)
             Elite.setFocusED();
@@ -196,6 +200,7 @@ internal class FormPlayComms2 : BaseFormZippy
         onBackCustom = null;
         // remove scrollable ctrls
         stack.Clear();
+        images.releaseFull();
         // and any extra stuff
         ctrls.RemoveAll(c => tops.Contains(c));
         tops.Clear();
@@ -615,7 +620,27 @@ internal class FormPlayComms2 : BaseFormZippy
         }
 
         stack.Clear();
-        addStack(new MessageItem { pm = pm, qm = qm, body = body });
+        images.releaseFull();
+        if (qm?.img?.Count > 0)
+        {
+            // header, then a strip of attachment tiles, then the body (showing either the text or the selected image)
+            var view = new MessageView { pq = pm.parent, images = images };
+            Action<string?> select = name =>
+            {
+                view.selected = name;
+                if (name == null) images.releaseFull();
+                this.Invalidate();
+            };
+
+            addStack(new MessageItem { pm = pm, qm = qm, body = body, images = images, includeBody = false });
+            addStack(new AttachmentTile { follow = Side.Top, gap = 0, view = view, onClick = (_, _) => select(null) });
+            addStack(qm.img.Select(name => new AttachmentTile { follow = Side.Left, gap = 6, view = view, name = name, onClick = (_, _) => select(name) }));
+            addStack(new MessageBody { follow = Side.Top, view = view, body = body, onClick = (_, _) => select(null) });
+        }
+        else
+        {
+            addStack(new MessageItem { pm = pm, qm = qm, body = body, images = images });
+        }
         addStack(subStack);
         addStack(btnBack);
         ctrlCurrent = nextCurrent;
@@ -787,10 +812,14 @@ internal class FormPlayComms2 : BaseFormZippy
         }
         else
         {
-            var lines = items.Select(qs =>
+            var lines = items.Select(Ctrl? (qs) =>
             {
                 var pq = PlayState.current?.activeQuests.Find(pq => pq.publisher == qs.publisher && pq.id == qs.id);
                 var qd = pq?.quest ?? publishedQuests?.Find(x => x.publisher == qs.publisher && x.id == qs.id);
+
+                // quests needing a newer build are not in the catalog, show them greyed out rather than leaving them missing
+                if (qd == null && !DefQuest.isSupportedVersion(qs.platformVersion))
+                    return new TextCtrl { follow = Side.Top, autoSize = true, color = C.grey, text = $"{qs.id} (by {qs.publisher}) - needs a newer version of SrvSurvey" };
 
                 if (qd == null) return null;
                 return new QuestCatalogLine
@@ -1128,11 +1157,7 @@ internal class MessageItem : Ctrl
 
         g.DrawLineR(C.Pens.orangeDark2r, r.X, tt.dty, w, 0);
         tt.dty += 12;
-
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        if (pm.parent.dev) g.FillRectangle(C.Brushes.orangeDiag, r.X, r.Y + 2, 60, 84); // highlight if from DevQuest
-        PlotQuestMini.drawEnvelope(g, r.X + 2, tt.dty, 56, C.Pens.orange3r, C.Brushes.orangeDark);
-        g.SmoothingMode = SmoothingMode.Default;
+        var envelopeY = (int)tt.dty;
 
         var x2 = r.X + 72;
         var x3 = r.X + 122;
@@ -1162,22 +1187,219 @@ internal class MessageItem : Ctrl
             tt.dty += 8;
         }
 
+        // now the text is drawn we know how tall the header is (it varies with font scaling) and can draw the left side to match
+        var headerTop = r.Y + 3;
+        var headerHeight = (int)(tt.dty - headerTop) - 2;
+
+        //g.SmoothingMode = SmoothingMode.AntiAlias;
+        if (pm.parent.dev) g.FillRectangle(C.Brushes.orangeDiag, r.X, headerTop, 60, headerHeight); // highlight if from DevQuest
+
+        // the sender's image, if there is one and it's ready, otherwise an envelope
+        var fromThumb = qm?.fromImg == null ? null : images?.getThumb(pm.parent, qm.fromImg, headerHeight);
+        if (fromThumb != null)
+            drawFromImage(g, fromThumb, headerTop);
+        else
+            PlotQuestMini.drawEnvelope(g, r.X + 2, envelopeY, 56, C.Pens.orange3r, C.Brushes.orangeDark);
+        g.SmoothingMode = SmoothingMode.Default;
+
         g.DrawLineR(C.Pens.orangeDark2r, r.X, tt.dty, w, 0);
         tt.dty += 8;
 
+        // stop here if the body is drawn by a separate MessageBody ctrl (when there are attachments)
+        if (!includeBody)
+            return adjustHeight(tt.dty - r.Y);
+
         // body
+        drawBodyText(g, tt, r, w, body);
+
+        return adjustHeight(finishBody(g, tt, r, w));
+    }
+
+    /// <summary> Draws the body text with an orange bar down the left side </summary>
+    public static void drawBodyText(Graphics g, TextCursor tt, RectangleF r, int w, string body)
+    {
         var y = tt.dty;
-        var sz = tt.drawWrapped(r.X + 20, w - 10, body, C.oranger, GameColors.Fonts.arial_13);
+        tt.drawWrapped(r.X + 20, w - 10, body, C.oranger, GameColors.Fonts.arial_13);
         tt.newLine(true);
 
         g.FillRectangle(C.Brushes.orangeDark, r.X, y, 10, tt.dty - y);
+    }
+
+    /// <summary> Draws the closing line beneath a body, returning the height the ctrl needs </summary>
+    public static float finishBody(Graphics g, TextCursor tt, RectangleF r, int w)
+    {
         tt.dty += 8;
 
         g.DrawLineR(C.Pens.orangeDark2r, r.X, tt.dty, w, 0);
         tt.dty += 12;
 
-        // set our hight to be as larged as we needed
-        return adjustHeight(tt.pad(0, 12).Height - r.Y);
+        return tt.pad(0, 12).Height - r.Y;
+    }
+
+    /// <summary> When false, only the header is drawn </summary>
+    public bool includeBody = true;
+
+    /// <summary> For loading the sender's image (DefMsg.fromImg) </summary>
+    public QuestImages? images;
+
+    /// <summary> The envelope's slot: narrower images are centered within this </summary>
+    private const int fromImgSlot = 60;
+    /// <summary> The widest the image may be before the "From:" labels (wider images are cropped equally from both sides) </summary>
+    private const int fromImgMaxWidth = 68;
+
+    /// <summary> Draws the sender's image in place of the envelope. The thumbnail is already exactly as tall as the header </summary>
+    private void drawFromImage(Graphics g, Bitmap thumb, float top)
+    {
+        var w = Math.Min(thumb.Width, fromImgMaxWidth);
+        var srcX = (thumb.Width - w) / 2;
+        var destX = r.X + Math.Max(0, (fromImgSlot - w) / 2);
+
+        g.DrawImage(thumb, new Rectangle((int)destX, (int)top, w, thumb.Height), srcX, 0, w, thumb.Height, GraphicsUnit.Pixel);
+    }
+}
+
+/// <summary> Shared state when viewing a message with attachments </summary>
+internal class MessageView
+{
+    public required PlayQuest pq;
+    public required QuestImages images;
+    /// <summary> The name of the selected attachment, or null for the message text </summary>
+    public string? selected;
+}
+
+/// <summary> A tile in the attachment strip: either an image thumbnail, or the "Text" tile to return to the message body </summary>
+internal class AttachmentTile : BtnFillCtrl
+{
+    private const int pad = 6;
+    private const int textTileWidth = 64;
+
+    private static readonly System.Drawing.Imaging.ImageAttributes dimmed = makeDimmed();
+
+    public required MessageView view;
+    /// <summary> The image name, or null for the "Text" tile </summary>
+    public string? name;
+
+    /// <summary> The label on the Message tile (the tile widens to fit it) </summary>
+    private const string messageLabel = "Message";
+
+    override public string ToString() => name ?? messageLabel;
+
+    private static System.Drawing.Imaging.ImageAttributes makeDimmed()
+    {
+        var attrs = new System.Drawing.Imaging.ImageAttributes();
+        attrs.SetColorMatrix(new System.Drawing.Imaging.ColorMatrix { Matrix33 = 0.5f });
+        return attrs;
+    }
+
+    public override bool render(Graphics g, TextCursor tt, bool isCurrent, bool isClicking, Ctrl? prior)
+    {
+        var isSelected = view.selected == name;
+        var thumb = name == null ? null : view.images.getThumb(view.pq, name);
+        var error = name == null ? null : view.images.getError(view.pq, name);
+
+        // size ourselves to the thumbnail (or a square placeholder whilst loading), or for the Message tile: grow if the label needs more room
+        var innerW = name == null
+            ? Math.Max(textTileWidth, TextRenderer.MeasureText(g, messageLabel, GameColors.Fonts.arial_9).Width + 4)
+            : thumb?.Width ?? QuestImages.thumbHeight;
+        r.Width = innerW + pad + pad;
+        r.Height = QuestImages.thumbHeight + pad + pad;
+
+        var redraw = base.render(g, tt, isCurrent, isClicking, prior);
+
+        var inner = new Rectangle((int)r.X + pad, (int)r.Y + pad, innerW, QuestImages.thumbHeight);
+        var foreColor = isCurrent ? C.black : isSelected ? C.orange : C.orangeDark;
+
+        if (name == null)
+        {
+            // a page icon (horizontally centered - it is 0.8 times as wide as its size) and label
+            const int iconSize = 36;
+            const int labelHeight = 18;
+            var pen = isCurrent ? C.Pens.black3r : isSelected ? C.Pens.orange3r : C.Pens.orangeDark3r;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            PlotQuestMini.drawPage(g, inner.X + (inner.Width - iconSize * 0.8f) / 2, inner.Y + 4, iconSize, pen, isCurrent ? C.Brushes.grey : null);
+            g.SmoothingMode = SmoothingMode.Default;
+            tt.drawCentered(new Rectangle(inner.X, inner.Bottom - labelHeight, inner.Width, labelHeight), messageLabel, foreColor, GameColors.Fonts.arial_9);
+        }
+        else if (thumb != null)
+        {
+            // vertically centered, dimmed unless selected or hovered
+            var dest = new Rectangle(inner.X, inner.Y + (inner.Height - thumb.Height) / 2, thumb.Width, thumb.Height);
+            if (isSelected || isCurrent)
+                g.DrawImage(thumb, dest);
+            else
+                g.DrawImage(thumb, dest, 0, 0, thumb.Width, thumb.Height, GraphicsUnit.Pixel, dimmed);
+        }
+        else
+        {
+            // placeholder whilst loading, or if it failed
+            tt.drawCentered(inner, error != null ? "✕" : "…", foreColor, GameColors.Fonts.arial_16);
+        }
+
+        // highlight the selected tile
+        if (isSelected)
+            g.DrawRectangle(C.Pens.orange2, r.X + 1, r.Y + 1, r.Width - 2, r.Height - 2);
+
+        return redraw;
+    }
+}
+
+/// <summary> The body of a message with attachments: shows either the text, or the selected image </summary>
+internal class MessageBody : Ctrl
+{
+    public required MessageView view;
+    public required string body;
+
+    public override bool render(Graphics g, TextCursor tt, bool isCurrent, bool isClicking, Ctrl? prior)
+    {
+        // span the full width, regardless of the tile we follow
+        r.X = form.scrollBox.Left;
+        r.Width = form.scrollWidth;
+        tt.dtx = r.X;
+        tt.dty = r.Y;
+        var w = (int)(r.Width + r.X);
+
+        // only clickable when showing an image (clicking returns to the text)
+        noFocus = view.selected == null;
+
+        g.DrawLineR(C.Pens.orangeDark2r, r.X, tt.dty, w, 0);
+        tt.dty += 8;
+
+        if (view.selected == null)
+            MessageItem.drawBodyText(g, tt, r, w, body);
+        else
+            drawImage(g, tt, view.selected);
+
+        return adjustHeight(MessageItem.finishBody(g, tt, r, w));
+    }
+
+    private void drawImage(Graphics g, TextCursor tt, string name)
+    {
+        var y = tt.dty;
+        var full = view.images.getFull(view.pq, name);
+        if (full != null)
+        {
+            // fit to the available width, but never enlarge
+            var maxW = r.Width - 30;
+            var scale = Math.Min(1f, maxW / full.Width);
+            var dw = full.Width * scale;
+            var dh = full.Height * scale;
+
+            var oldMode = g.InterpolationMode;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(full, r.X + 20, y, dw, dh);
+            g.InterpolationMode = oldMode;
+
+            tt.dty = y + dh;
+            tt.newLine(true);
+        }
+        else
+        {
+            var error = view.images.getError(view.pq, name);
+            tt.draw(r.X + 20, error != null ? $"Unable to show image: {error}" : "Loading …", C.oranger, GameColors.Fonts.arial_13);
+            tt.newLine(true);
+        }
+
+        g.FillRectangle(C.Brushes.orangeDark, r.X, y, 10, tt.dty - y);
     }
 }
 

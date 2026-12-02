@@ -92,7 +92,7 @@ namespace SrvSurvey.forms
 
             comboChapter.Items.Clear();
             comboChapter.Items.Add("Objectives");
-            comboChapter.Items.AddRange(pq.quest.chapters.Keys.Select(x => $"Chapter: {x}").ToArray());
+            comboChapter.Items.AddRange(pq.quest.chapters.Keys.Where(x => !PlayQuest.isLibrary(x)).Select(x => $"Chapter: {x}").ToArray());
             comboChapter.Items.Add("Messages");
             comboChapter.SelectedIndex = 0;
             comboChapter.Enabled = true;
@@ -257,8 +257,24 @@ namespace SrvSurvey.forms
             var rslt = MessageBox.Show(this, "This will clobber the previously published version.\r\n\r\nAre you sure?", "Publish quest?", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (rslt == DialogResult.Yes)
             {
-                menuStatus.Text = $"Publishing ... ({DateTime.Now:T})";
-                Game.rcc.publishQuest(pq.parent.fid, pq.quest).continueOnMain(this, status =>
+                var pqPublish = pq;
+                Task.Run(async () =>
+                {
+                    try
+                    {
+                        // upload any images the server does not have yet, then publish
+                        var error = await QuestAssets.uploadMissingAsync(pqPublish, msg => this.BeginInvoke(() => menuStatus.Text = msg));
+                        if (error != null) return error;
+
+                        this.BeginInvoke(() => menuStatus.Text = $"Publishing ... ({DateTime.Now:T})");
+                        return await Game.rcc.publishQuest(pqPublish.parent.fid, pqPublish.quest);
+                    }
+                    catch (Exception ex)
+                    {
+                        Game.log($"Publish failed: {ex}");
+                        return $"Publish failed: {ex.Message}";
+                    }
+                }).continueOnMain(this, status =>
                 {
                     menuStatus.Text = $"{status} ({DateTime.Now:T})";
                 }).justDoIt();
@@ -361,27 +377,38 @@ namespace SrvSurvey.forms
             menuStatus.Text = $"Importing folder: {folder} ... ({DateTime.Now:T})";
             var oldPQ = cmdrPlay.activeQuests.FirstOrDefault(pq => pq.watchFolder == folder);
 
-            this.pq = await cmdrPlay.sideLoad(folder);
-
-            checkWatchFolder.Enabled = this.pq != null;
-
-            Program.defer(() =>
+            try
             {
-                initComboChapter();
+                this.pq = await cmdrPlay.sideLoad(folder);
 
-                if (this.pq != null)
-                    checkWatchFolder.Checked = reWatch;
+                checkWatchFolder.Enabled = this.pq != null;
 
-                menuStatus.Text = this.pq == null
-                    ? $"Import failed: {folder} ({DateTime.Now:T})"
-                    : $"Imported: {folder} (watching: {reWatch}) ({DateTime.Now:T})";
+                Program.defer(() =>
+                {
+                    initComboChapter();
 
-                PlayState.updateUI(this.pq);
+                    if (this.pq != null)
+                        checkWatchFolder.Checked = reWatch;
 
-                if (priorView != null && comboChapter.Items.Contains(priorView))
-                    comboChapter.SelectedItem = priorView;
-            });
-            importing = false;
+                    menuStatus.Text = this.pq == null
+                        ? $"Import failed: {folder} ({DateTime.Now:T})"
+                        : $"Imported: {folder} (watching: {reWatch}) ({DateTime.Now:T})";
+
+                    PlayState.updateUI(this.pq);
+
+                    if (priorView != null && comboChapter.Items.Contains(priorView))
+                        comboChapter.SelectedItem = priorView;
+                });
+            }
+            catch (Exception ex)
+            {
+                Game.log($"Folder import failed: {ex.Message}\r\n{ex.StackTrace}");
+                MessageBox.Show($"Folder import failed: {ex.Message}", "SrvSurvey", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                importing = false;
+            }
         }
 
         private void btnRestartChapter_Click(object sender, EventArgs e)

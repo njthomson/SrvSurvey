@@ -2,6 +2,8 @@
 using Newtonsoft.Json.Converters;
 using Newtonsoft.Json.Linq;
 using SrvSurvey.quests;
+using SrvSurvey.units;
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
@@ -21,7 +23,7 @@ class RavenColonial
             else if (Debugger.IsAttached && Process.GetProcessesByName("RavenColonial").Length > 0)
                 return "https://localhost:7007";
             else
-                return "https://ravencolonial100-awcbdvabgze4c5cq.canadacentral-01.azurewebsites.net";
+                return "https://ravencolonial.net";
         }
     }
 
@@ -31,6 +33,8 @@ class RavenColonial
     {
         RavenColonial.client = new HttpClient(Util.getResilienceHandler());
         RavenColonial.client.DefaultRequestHeaders.Add("user-agent", Program.userAgent);
+        // so the server only sends quests this build can handle
+        RavenColonial.client.DefaultRequestHeaders.Add("rcc-quest-platform", DefQuest.currentPlatformVersion.ToString());
     }
 
     private string getApiKey(string fid)
@@ -232,6 +236,37 @@ class RavenColonial
         return obj;
     }
 
+    public async Task<FleetCarrier?> setFCMarketOrders(string fid, MarketFile marketFile)
+    {
+        Game.log($"RCC.setFCMarketOrders: {marketFile.MarketId}");
+
+        var data = new PatchFC();
+        data.buying = marketFile.Items
+            .Where(x => x.Demand > 0)
+            .Select(x => new PatchFC.MarketOrder { name = x.Name.Substring(1).Replace("_name;", ""), price = x.SellPrice, outstanding = x.Demand })
+            .ToArray();
+        data.selling = marketFile.Items
+            .Where(x => x.BuyPrice > 0)
+            .Select(x => new PatchFC.MarketOrder { name = x.Name.Substring(1).Replace("_name;", ""), price = x.BuyPrice, total = x.Stock })
+            .ToArray();
+
+        var json1 = JsonConvert.SerializeObject(data);
+        var body = new StringContent(json1, Encoding.Default, "application/json");
+        body.Headers.addIf("rcc-key", this.getApiKey(fid));
+
+        var url = $"{svcUri}/api/fc/{Uri.EscapeDataString(marketFile.MarketId.ToString())}";
+        var response = await RavenColonial.client.PatchAsync(url, body);
+        if (!response.IsSuccessStatusCode)
+        {
+            Game.log($"RCC.setFCMarketOrders: HTTP:{(int)response.StatusCode}({response.StatusCode}): {response.ReasonPhrase}");
+            return null;
+        }
+
+        var json2 = await response.Content.ReadAsStringAsync();
+        var obj = JsonConvert.DeserializeObject<FleetCarrier>(json2)!;
+        return obj;
+    }
+
     /// <summary>
     /// Replace server FC data with this. (Cargo untouched if it is null)
     /// </summary>
@@ -248,7 +283,7 @@ class RavenColonial
 
         if (!response.IsSuccessStatusCode)
         {
-            Game.log($"RCC.updateFleetCarrier: HTTP:{(int)response.StatusCode}({response.StatusCode}): failed: {json2}");
+            Game.log($"RCC.publishFC: HTTP:{(int)response.StatusCode}({response.StatusCode}): failed: {json2}");
             return null;
         }
         var obj = JsonConvert.DeserializeObject<FleetCarrier>(json2)!;
@@ -494,6 +529,9 @@ class RavenColonial
 
     public async Task<string> publishQuest(string fid, DefQuest quest)
     {
+        // stamp with the platform version of this build
+        quest.platformVersion = DefQuest.currentPlatformVersion;
+
         var json1 = JsonConvert.SerializeObject(quest);
         var body = new StringContent(json1, Encoding.Default, "application/json");
         body.Headers.addIf("rcc-key", this.getApiKey(fid));
@@ -502,9 +540,48 @@ class RavenColonial
         var json2 = await response.Content.ReadAsStringAsync();
 
         Game.log($"RCC.publishQuest: HTTP:{(int)response.StatusCode}({response.StatusCode}) {response.ReasonPhrase}");
-        if (!response.IsSuccessStatusCode) Debugger.Break();
+        if (!response.IsSuccessStatusCode)
+        {
+            Game.log($"RCC.publishQuest: {json2}");
+            Debugger.Break();
+            return $"{response.ReasonPhrase}: {json2}";
+        }
 
         return response.ReasonPhrase ?? "?";
+    }
+
+    /// <summary> Returns which of the given asset hashes are not yet stored on the server, or null if the request failed </summary>
+    public async Task<string[]?> getMissingQuestAssets(string fid, string publisher, string id, IEnumerable<string> hashes)
+    {
+        var body = new StringContent(JsonConvert.SerializeObject(hashes), Encoding.UTF8, "application/json");
+        body.Headers.addIf("rcc-key", this.getApiKey(fid));
+
+        var response = await RavenColonial.client.PostAsync($"{svcUri}/api/quest/{Uri.EscapeDataString(publisher)}/{Uri.EscapeDataString(id)}/assets/missing", body);
+        var json = await response.Content.ReadAsStringAsync();
+        Game.log($"RCC.getMissingQuestAssets: HTTP:{(int)response.StatusCode}({response.StatusCode}) {response.ReasonPhrase}");
+        if (!response.IsSuccessStatusCode)
+        {
+            Game.log($"RCC.getMissingQuestAssets: {json}");
+            return null;
+        }
+
+        return JsonConvert.DeserializeObject<string[]>(json);
+    }
+
+    /// <summary> Uploads an asset's raw bytes. Returns null on success, otherwise an error message </summary>
+    public async Task<string?> uploadQuestAsset(string fid, string publisher, string id, string hash, byte[] bytes)
+    {
+        var body = new ByteArrayContent(bytes);
+        body.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        body.Headers.addIf("rcc-key", this.getApiKey(fid));
+
+        var response = await RavenColonial.client.PutAsync($"{svcUri}/api/quest/{Uri.EscapeDataString(publisher)}/{Uri.EscapeDataString(id)}/asset/{Uri.EscapeDataString(hash)}", body);
+        Game.log($"RCC.uploadQuestAsset: HTTP:{(int)response.StatusCode}({response.StatusCode}) {response.ReasonPhrase}");
+        if (response.IsSuccessStatusCode) return null;
+
+        var txt = await response.Content.ReadAsStringAsync();
+        Game.log($"RCC.uploadQuestAsset: {txt}");
+        return $"{response.ReasonPhrase}: {txt}";
     }
 
     public async Task<List<DefQuest>> getPublishedQuests(string fid)
@@ -521,7 +598,9 @@ class RavenColonial
 
         var json = await response.Content.ReadAsStringAsync();
         var obj = JsonConvert.DeserializeObject<List<DefQuest>>(json) ?? [];
-        return obj;
+
+        // hide quests needing a newer build (the server should do this already)
+        return obj.Where(q => q.isSupported).ToList();
     }
 
     public async Task<DefQuest> getQuest(string fid, string publisher, string id, double ver)
@@ -649,6 +728,35 @@ class RavenColonial
         var text = await response.Content.ReadAsStringAsync();
         return text;
     }
+
+    public async Task<byte[]?> getQuestAsset(string fid, string publisher, string id, string hash)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, $"{svcUri}/api/quest/{Uri.EscapeDataString(publisher)}/{Uri.EscapeDataString(id)}/asset/{Uri.EscapeDataString(hash)}");
+        req.Headers.addIf("rcc-key", this.getApiKey(fid));
+
+        var response = await RavenColonial.client.SendAsync(req);
+        Game.log($"RCC.getQuestAsset: HTTP:{(int)response.StatusCode}({response.StatusCode}) {response.ReasonPhrase}");
+        if (!response.IsSuccessStatusCode) return null;
+
+        return await response.Content.ReadAsByteArrayAsync();
+    }
+
+    public async Task<AtlasRoute?> getAtlasRoute(Guid routeId, int maxTimeSeconds = 60)
+    {
+        Game.log($"RCC.getAtlasRoute: {routeId}");
+
+        try
+        {
+            var json = await RavenColonial.client.GetStringAsync($"{svcUri}/api/misc/atlas/{routeId.ToString().ToLowerInvariant()}");
+            var route = JsonConvert.DeserializeObject<AtlasRoute>(json);
+            return route;
+        }
+        catch (Exception ex)
+        {
+            Util.isFirewallProblem(ex);
+            return null;
+        }
+    }
 }
 
 class AllColonizationCosts : Dictionary<string, Dictionary<string, int>> { }
@@ -661,6 +769,7 @@ public class ColonyCost2
     public string location;
     public string displayName;
     public List<string> layouts;
+    public List<string> alternates = new();
     public Dictionary<string, int> cargo;
 
     public override string ToString()
@@ -668,6 +777,8 @@ public class ColonyCost2
         // Used by ComboBox's
         return $"Tier {tier}: {displayName} ({string.Join(", ", layouts)})";
     }
+
+    public static readonly ReadOnlyCollection<ColonyCost2> allCosts = new(Game.rcc.loadDefaultCosts());
 }
 
 public class ProjectCore
@@ -842,7 +953,8 @@ public class SystemSite
     {
         plan,
         build,
-        complete
+        complete,
+        demolish,
     }
 
     public override string ToString()
@@ -985,6 +1097,8 @@ public class QuestCmdrStatus
 
     public QuestState state;
     public DateTimeOffset stateChangedOn;
+    /// <summary> The quest platform version of the quest, see DefQuest.platformVersion </summary>
+    public int platformVersion;
 }
 
 [JsonConverter(typeof(StringEnumConverter))]
@@ -1004,5 +1118,62 @@ public class PlayQQuest : PlayQuest
         get => base.quest;
         set => base.quest = value;
 
+    }
+}
+
+internal class AtlasRoute
+{
+    public Result data;
+    public string type;
+
+    public class Result
+    {
+        public bool _fuel_requested;
+        public double _range;
+        public string _supercharge_type;
+        // corridor_ly ?
+        public string destination;
+        public long elapsed_ms;
+        public string method;
+        public bool optimised;
+        public bool proven_optimal;
+
+        public long slab_half_height_ly;
+        public string source;
+        public int totalJumps;
+        public double total_distance_ly;
+        public List<Jump> route;
+
+        public class Jump
+        {
+            public StarPos coords;
+            public double distance_from_start;
+            public double distance_to_destination;
+            public double? fuel_scooped;
+            // TODO: Add more fuel members?
+            public long id64;
+            public bool is_neutron;
+            public double jump_distance;
+            public string system;
+            public bool used_neutron_boost;
+        }
+    }
+}
+
+public class PatchFC
+{
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public string? name;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public MarketOrder[] buying;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public MarketOrder[] selling;
+
+    public class MarketOrder
+    {
+        public required string name;
+        public required int price;
+        public int total;
+        public int outstanding;
     }
 }

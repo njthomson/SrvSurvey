@@ -682,7 +682,7 @@ namespace SrvSurvey
 
         private void toolCanonnChallenge_Click(object sender, EventArgs e)
         {
-            Util.openLink("https://canonn.science/codex/canonn-challenge/");
+            Util.openLink("https://science.canonn.tech/codex/canonn-challenge");
         }
 
         private void tree_DrawNode(object sender, DrawTreeNodeEventArgs e)

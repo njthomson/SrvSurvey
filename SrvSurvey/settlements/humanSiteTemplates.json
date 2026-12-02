@@ -438,6 +438,15 @@
       { "offset": { "X": -55.543636, "Y": -70.10633 }, "floor": 1, "level": 1 },
       { "offset": { "X": -40.389614, "Y": 26.696539 }, "floor": 1, "level": 1 }
     ],
+    "czPoints": [
+      { "name": "A", "offset": { "X": 14.785442, "Y": -58.946377 }, "floor": 0, "level": 0 },
+      { "name": "B", "offset": { "X": -31.080154, "Y": 21.797464 }, "floor": 0, "level": 0 },
+      { "name": "D", "offset": { "X": -12.134261, "Y": 102.43124 }, "floor": 0, "level": 0 },
+      { "name": "E", "offset": { "X": -83.10709, "Y": 50.47777 }, "floor": 0, "level": 0 },
+      { "name": "F", "offset": { "X": -51.75125, "Y": -64.13174 }, "floor": 0, "level": 0 },
+      { "name": "P", "offset": { "X": -25.919962, "Y": 2.9613302 }, "floor": 0, "level": 0 },
+      { "name": "P", "offset": { "X": -7.8807654, "Y": -43.281662 }, "floor": 0, "level": 0 }
+    ],
     "buildings": [
       {
         "name": "STO",
