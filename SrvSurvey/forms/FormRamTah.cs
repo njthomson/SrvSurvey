@@ -266,12 +266,12 @@ namespace SrvSurvey
 
         private void linkLabel1_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
-            Util.openLink("https://canonn.science/codex/ram-tahs-mission/");
+            Util.openLink("https://science.canonn.tech/codex/ram-tahs-mission/");
         }
 
         private void linkLabel2_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
-            Util.openLink("https://canonn.science/codex/ram-tah-decrypting-the-guardian-logs/");
+            Util.openLink("https://science.canonn.tech/codex/ram-tah-decrypting-the-guardian-logs/");
         }
 
         private void btnResetRuins_Click(object sender, EventArgs e)

@@ -812,10 +812,14 @@ internal class FormPlayComms2 : BaseFormZippy
         }
         else
         {
-            var lines = items.Select(qs =>
+            var lines = items.Select(Ctrl? (qs) =>
             {
                 var pq = PlayState.current?.activeQuests.Find(pq => pq.publisher == qs.publisher && pq.id == qs.id);
                 var qd = pq?.quest ?? publishedQuests?.Find(x => x.publisher == qs.publisher && x.id == qs.id);
+
+                // quests needing a newer build are not in the catalog, show them greyed out rather than leaving them missing
+                if (qd == null && !DefQuest.isSupportedVersion(qs.platformVersion))
+                    return new TextCtrl { follow = Side.Top, autoSize = true, color = C.grey, text = $"{qs.id} (by {qs.publisher}) - needs a newer version of SrvSurvey" };
 
                 if (qd == null) return null;
                 return new QuestCatalogLine

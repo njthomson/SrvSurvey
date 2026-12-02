@@ -33,6 +33,8 @@ class RavenColonial
     {
         RavenColonial.client = new HttpClient(Util.getResilienceHandler());
         RavenColonial.client.DefaultRequestHeaders.Add("user-agent", Program.userAgent);
+        // so the server only sends quests this build can handle
+        RavenColonial.client.DefaultRequestHeaders.Add("rcc-quest-platform", DefQuest.currentPlatformVersion.ToString());
     }
 
     private string getApiKey(string fid)
@@ -250,7 +252,7 @@ class RavenColonial
 
         if (!response.IsSuccessStatusCode)
         {
-            Game.log($"RCC.updateFleetCarrier: HTTP:{(int)response.StatusCode}({response.StatusCode}): failed: {json2}");
+            Game.log($"RCC.publishFC: HTTP:{(int)response.StatusCode}({response.StatusCode}): failed: {json2}");
             return null;
         }
         var obj = JsonConvert.DeserializeObject<FleetCarrier>(json2)!;
@@ -496,6 +498,9 @@ class RavenColonial
 
     public async Task<string> publishQuest(string fid, DefQuest quest)
     {
+        // stamp with the platform version of this build
+        quest.platformVersion = DefQuest.currentPlatformVersion;
+
         var json1 = JsonConvert.SerializeObject(quest);
         var body = new StringContent(json1, Encoding.Default, "application/json");
         body.Headers.addIf("rcc-key", this.getApiKey(fid));
@@ -562,7 +567,9 @@ class RavenColonial
 
         var json = await response.Content.ReadAsStringAsync();
         var obj = JsonConvert.DeserializeObject<List<DefQuest>>(json) ?? [];
-        return obj;
+
+        // hide quests needing a newer build (the server should do this already)
+        return obj.Where(q => q.isSupported).ToList();
     }
 
     public async Task<DefQuest> getQuest(string fid, string publisher, string id, double ver)
@@ -1059,6 +1066,8 @@ public class QuestCmdrStatus
 
     public QuestState state;
     public DateTimeOffset stateChangedOn;
+    /// <summary> The quest platform version of the quest, see DefQuest.platformVersion </summary>
+    public int platformVersion;
 }
 
 [JsonConverter(typeof(StringEnumConverter))]

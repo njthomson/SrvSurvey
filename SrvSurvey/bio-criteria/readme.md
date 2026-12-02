@@ -120,7 +120,7 @@ In this example:
 
 - **Galactic Regions**
 
-    `region` works like a string IS match but happens to use the region ID number from their names. Hence for "Galactic Centre" which is `$Codex_RegionName_1;` use just `1`, or `7` for "Izanami", etc. See [Appending A](https://canonn.science/codex/appendices/) for a complete list of regions and their IDs.
+    `region` works like a string IS match but happens to use the region ID number from their names. Hence for "Galactic Centre" which is `$Codex_RegionName_1;` use just `1`, or `7` for "Izanami", etc. See [Appending A](https://science.canonn.tech/codex/appendices/) for a complete list of regions and their IDs.
 
     Eg: Tussock Cultro - Red has only been found in Odin's Hold, Izanami and Inner Orion Spur. The clause would be: `regions [4,7,18]`
     

@@ -44,6 +44,18 @@ public class DefQuest
     /// <summary> The largest allowed size of any single asset file </summary>
     public const int maxAssetBytes = 2 * 1024 * 1024;
 
+    /// <summary> The quest platform version of the client that published this quest (set automatically when publishing). Missing (0) is treated as 1 </summary>
+    [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public int platformVersion;
+
+    /// <summary> The quest platform version this build supports. Increment this whenever quests gain abilities older builds cannot handle </summary>
+    public const int currentPlatformVersion = 2;
+
+    /// <summary> True if this build can play quests published at the given platform version </summary>
+    public static bool isSupportedVersion(int platformVersion) => Math.Max(1, platformVersion) <= currentPlatformVersion;
+
+    [JsonIgnore] public bool isSupported => isSupportedVersion(platformVersion);
+
     public override string ToString()
     {
         return $"quest:{id} '{title}'";

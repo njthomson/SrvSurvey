@@ -402,8 +402,8 @@ namespace SrvSurvey.game
 
             PlotBuildCommodities.startPending();
 
-            // fetch latest numbers first
-            var fc = await Game.rcc.getFC(marketFile.MarketId);
+            // push market buy/sell orders first, which will return latest cargo numbers
+            var fc = await Game.rcc.setFCMarketOrders(this.fid, marketFile);
             Game.log($"updateFromMarketFC: Checking FC cargo against market: {fc?.marketId} : {fc?.displayName} ({fc?.name})");
             if (fc == null)
             {

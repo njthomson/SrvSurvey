@@ -191,7 +191,7 @@ namespace SrvSurvey.game
             }
         }
 
-        // Data mined from: https://canonn.science/codex/appendices/
+        // Data mined from: https://science.canonn.tech/codex/appendices/
         // Names have spaces removed but not dash or apostrophe characters
 
         public static Dictionary<string, string> mapRegions = new Dictionary<string, string>()
