@@ -236,6 +236,37 @@ class RavenColonial
         return obj;
     }
 
+    public async Task<FleetCarrier?> setFCMarketOrders(string fid, MarketFile marketFile)
+    {
+        Game.log($"RCC.setFCMarketOrders: {marketFile.MarketId}");
+
+        var data = new PatchFC();
+        data.buying = marketFile.Items
+            .Where(x => x.Demand > 0)
+            .Select(x => new PatchFC.MarketOrder { name = x.Name.Substring(1).Replace("_name;", ""), price = x.SellPrice, outstanding = x.Demand })
+            .ToArray();
+        data.selling = marketFile.Items
+            .Where(x => x.BuyPrice > 0)
+            .Select(x => new PatchFC.MarketOrder { name = x.Name.Substring(1).Replace("_name;", ""), price = x.BuyPrice, total = x.Stock })
+            .ToArray();
+
+        var json1 = JsonConvert.SerializeObject(data);
+        var body = new StringContent(json1, Encoding.Default, "application/json");
+        body.Headers.addIf("rcc-key", this.getApiKey(fid));
+
+        var url = $"{svcUri}/api/fc/{Uri.EscapeDataString(marketFile.MarketId.ToString())}";
+        var response = await RavenColonial.client.PatchAsync(url, body);
+        if (!response.IsSuccessStatusCode)
+        {
+            Game.log($"RCC.setFCMarketOrders: HTTP:{(int)response.StatusCode}({response.StatusCode}): {response.ReasonPhrase}");
+            return null;
+        }
+
+        var json2 = await response.Content.ReadAsStringAsync();
+        var obj = JsonConvert.DeserializeObject<FleetCarrier>(json2)!;
+        return obj;
+    }
+
     /// <summary>
     /// Replace server FC data with this. (Cargo untouched if it is null)
     /// </summary>
@@ -1126,5 +1157,23 @@ internal class AtlasRoute
             public string system;
             public bool used_neutron_boost;
         }
+    }
+}
+
+public class PatchFC
+{
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public string? name;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public MarketOrder[] buying;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public MarketOrder[] selling;
+
+    public class MarketOrder
+    {
+        public required string name;
+        public required int price;
+        public int total;
+        public int outstanding;
     }
 }
