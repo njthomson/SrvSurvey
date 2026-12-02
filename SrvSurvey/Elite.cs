@@ -51,6 +51,7 @@ namespace SrvSurvey
 
         public static Process[] GetGameProcs()
         {
+            // TODO: calling code should dispose the returned Process instances.
             return Process.GetProcessesByName("EliteDangerous64");
         }
 

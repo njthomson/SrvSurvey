@@ -1,10 +1,13 @@
 using Newtonsoft.Json.Linq;
+using SrvSurvey.net;
 using Xunit;
 
-namespace SrvSurvey.net;
+namespace SrvSurvey.Tests.Eddn;
 
 public sealed class EddnCompanionFileReaderTests
 {
+    private static CancellationToken ct => TestContext.Current.CancellationToken;
+
     [Fact]
     public async Task ReadsTheMatchingCurrentCompanionFile()
     {
@@ -13,7 +16,8 @@ public sealed class EddnCompanionFileReaderTests
             Path.Combine(folder.path, "Market.json"),
             """
             {"timestamp":"2026-07-28T12:00:01Z","event":"Market","MarketID":42,"Items":[]}
-            """);
+            """,
+            ct);
         var notification = JObject.Parse(
             """
             {"timestamp":"2026-07-28T12:00:00Z","event":"Market","MarketID":42}
@@ -22,6 +26,7 @@ public sealed class EddnCompanionFileReaderTests
         var result = await EddnCompanionFileReader.read(
             folder.path,
             notification,
+            ct,
             retrySchedule: []);
 
         Assert.True(result.isSuccess, result.error);
@@ -41,7 +46,7 @@ public sealed class EddnCompanionFileReaderTests
     public async Task RejectsAStaleOrMismatchedFile(string file, string expectedError)
     {
         using var folder = new TemporaryFolder();
-        await File.WriteAllTextAsync(Path.Combine(folder.path, "Market.json"), file);
+        await File.WriteAllTextAsync(Path.Combine(folder.path, "Market.json"), file, ct);
         var notification = JObject.Parse(
             """
             {"timestamp":"2026-07-28T12:00:00Z","event":"Market","MarketID":42}
@@ -50,6 +55,7 @@ public sealed class EddnCompanionFileReaderTests
         var result = await EddnCompanionFileReader.read(
             folder.path,
             notification,
+            ct,
             retrySchedule: []);
 
         Assert.False(result.isSuccess);

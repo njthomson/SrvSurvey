@@ -1,0 +1,170 @@
+using Newtonsoft.Json.Linq;
+using SrvSurvey.net;
+using System.Net;
+using Xunit;
+
+namespace SrvSurvey.Tests.Eddn;
+
+public sealed class EddnServiceTests
+{
+    [Fact]
+    public async Task EnqueuePersistsAsynchronouslyOffCallerThreadAndDrainsOnDispose()
+    {
+        using var folder = new TemporaryFolder();
+        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+        var transport = EddnTransportTests.createTransport(_ =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        var outbox = new EddnOutbox(
+            path,
+            transport,
+            log: _ => { },
+            automaticProcessing: false);
+
+        using (var eddn = new EDDN(transport, outbox, initialEnabled: true, log: _ => { }))
+        {
+            var sink = (IEddnSessionSink)eddn;
+            Assert.True(sink.tryBeginIngestion(out var generation));
+            Assert.True(sink.tryEnqueue(prepared(), EddnTransportTests.header(), generation));
+            Assert.Equal(1, eddn.pendingCount);
+        }
+
+        // Verify the background writer flushed the file to disk before Dispose returned.
+        Assert.Single(Directory.GetFiles(path + ".d", "*.json"));
+    }
+
+    [Fact]
+    public async Task DisablingSharingDiscardsPendingUploadsAndInvokesRejectionCallback()
+    {
+        using var folder = new TemporaryFolder();
+        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+        var transport = EddnTransportTests.createTransport(_ =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        var outbox = new EddnOutbox(
+            path,
+            transport,
+            log: _ => { },
+            automaticProcessing: false);
+
+        using var eddn = new EDDN(transport, outbox, initialEnabled: true, log: _ => { });
+        await eddn.flushWritesAsync();
+
+        var sink = (IEddnSessionSink)eddn;
+        Assert.True(sink.tryBeginIngestion(out var generation));
+        Assert.True(sink.tryEnqueue(prepared(), EddnTransportTests.header(), generation));
+        await eddn.flushWritesAsync();
+        Assert.Equal(1, eddn.pendingCount);
+
+        eddn.setEnabled(false);
+        await eddn.flushWritesAsync();
+
+        Assert.Equal(0, eddn.pendingCount);
+        Assert.False(Directory.Exists(path + ".d"));
+        Assert.False(sink.tryBeginIngestion(out _));
+        Assert.False(sink.tryEnqueue(prepared(), EddnTransportTests.header(), generation));
+    }
+
+    [Fact]
+    public async Task BackgroundPersistenceRejectionInvokesSessionRollbackCallback()
+    {
+        using var folder = new TemporaryFolder();
+        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+        var transport = EddnTransportTests.createTransport(_ =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        // A 1-byte storage cap forces background persistence to fail cleanly.
+        var outbox = new EddnOutbox(
+            path,
+            transport,
+            log: _ => { },
+            automaticProcessing: false,
+            maximumStoreBytes: 1);
+
+        using var eddn = new EDDN(transport, outbox, initialEnabled: true, log: _ => { });
+        await eddn.flushWritesAsync();
+
+        var rejected = false;
+        var sink = (IEddnSessionSink)eddn;
+        Assert.True(sink.tryBeginIngestion(out var generation));
+        Assert.True(sink.tryEnqueue(
+            prepared(),
+            EddnTransportTests.header(),
+            generation,
+            onRejected: () => rejected = true));
+        await eddn.flushWritesAsync();
+
+        Assert.True(rejected);
+        Assert.Equal(0, eddn.pendingCount);
+    }
+
+    [Fact]
+    public async Task MultipleEliteClientsOrCheckFailureSuspendWithoutDroppingPendingQueue()
+    {
+        using var folder = new TemporaryFolder();
+        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+        var transport = EddnTransportTests.createTransport(_ =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        var outbox = new EddnOutbox(
+            path,
+            transport,
+            log: _ => { },
+            automaticProcessing: false);
+        var logs = new List<string>();
+        var failCheck = false;
+
+        using var eddn = new EDDN(
+            transport,
+            outbox,
+            initialEnabled: true,
+            hasMultipleEliteProcesses: () => failCheck
+                ? throw new InvalidOperationException("process lookup failed")
+                : false,
+            log: logs.Add);
+        await eddn.flushWritesAsync();
+
+        var sink = (IEddnSessionSink)eddn;
+        Assert.True(sink.tryBeginIngestion(out var generation));
+        Assert.True(sink.tryEnqueue(prepared(), EddnTransportTests.header(), generation));
+        await eddn.flushWritesAsync();
+        Assert.Equal(1, eddn.pendingCount);
+
+        eddn.refreshRuntimeSafety(hasMultipleEliteProcesses: true);
+        await eddn.flushWritesAsync();
+        Assert.False(sink.tryBeginIngestion(out _));
+        Assert.Equal(1, eddn.pendingCount);
+
+        eddn.refreshRuntimeSafety(hasMultipleEliteProcesses: false);
+        await eddn.flushWritesAsync();
+        Assert.True(sink.tryBeginIngestion(out _));
+
+        failCheck = true;
+        eddn.refreshRuntimeSafety();
+        await eddn.flushWritesAsync();
+        Assert.False(sink.tryBeginIngestion(out _));
+        Assert.Equal(1, eddn.pendingCount);
+        Assert.Contains(logs, line => line.Contains("could not be checked", StringComparison.Ordinal));
+    }
+
+    private static EddnPreparedMessage prepared()
+    {
+        return new EddnPreparedMessage(
+            "DockingGranted",
+            "https://eddn.edcd.io/schemas/dockinggranted/1",
+            EddnTransportTests.message());
+    }
+
+    private sealed class TemporaryFolder : IDisposable
+    {
+        internal readonly string path = Path.Combine(
+            Path.GetTempPath(),
+            "SrvSurvey-EddnTests-" + Guid.NewGuid().ToString("N"));
+
+        internal TemporaryFolder()
+        {
+            Directory.CreateDirectory(path);
+        }
+
+        public void Dispose()
+        {
+            if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+        }
+    }
+}

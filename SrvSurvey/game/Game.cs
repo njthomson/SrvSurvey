@@ -810,9 +810,16 @@ namespace SrvSurvey.game
             }
 
             this.eddnSession?.Dispose();
-            this.eddnSession = eddnHeader == null
-                ? null
-                : new EddnSessionPublisher(
+            this.eddnSession = null;
+
+            if (eddnHeader != null)
+            {
+                var initialBodyType = this.systemBody?.type is SystemBodyType.Giant
+                    or SystemBodyType.SolidBody
+                    or SystemBodyType.LandableBody
+                    ? "Planet"
+                    : null;
+                this.eddnSession = new EddnSessionPublisher(
                     Game.eddn,
                     eddnHeader,
                     Game.settings.watchedJournalFolder,
@@ -822,7 +829,12 @@ namespace SrvSurvey.game
                             this.systemData.address,
                             this.systemData.starPos.ToArray())
                         : null,
-                    Game.log);
+                    this.journals!.lastLoadGame?.Horizons,
+                    this.journals.lastLoadGame?.Odyssey,
+                    this.systemBody?.name,
+                    this.systemBody?.id,
+                    initialBodyType);
+            }
 
             log($"Game.initializeFromJournal: END Commander:{this.Commander}, starSystem:{cmdr?.currentSystem}, systemLocation:{cmdr?.lastSystemLocation}, systemBody:{this.systemBody}, journals.Count:{journals.Count}");
             this.initialized = Game.activeGame == this && this.Commander != null;
@@ -1157,24 +1169,12 @@ namespace SrvSurvey.game
                 // such as Outfitting, Shipyard and FCMaterials file notifications.
                 try
                 {
-                    this.eddnSession?.onJournalEntry(
-                        raw,
-                        new EddnMessageContext(
-                            null,
-                            this.journals?.isGameHorizons,
-                            this.journals?.isGameOdyssey,
-                            this.status?.BodyName,
-                            this.systemBody?.name,
-                            this.systemBody?.id,
-                            this.systemBody?.type is SystemBodyType.Giant
-                                or SystemBodyType.SolidBody
-                                or SystemBodyType.LandableBody
-                                ? "Planet"
-                                : null));
+                    this.eddnSession?.onJournalEntry(raw, this.captureEddnStatusSnapshot());
                 }
                 catch (Exception ex)
                 {
                     Game.log($"EDDN ignored an exception processing '{eventName}' so other journal consumers can continue:\r\n{ex}");
+                    if (Debugger.IsAttached) Debugger.Break();
                 }
 
                 // Inara also understands selected journal events that SrvSurvey has no typed class for.
@@ -1188,6 +1188,24 @@ namespace SrvSurvey.game
                 Game.log($"Exception processing event '{eventName}':\r\n{ex}");
                 FormErrorSubmit.Show(ex);
             }
+        }
+
+        private EddnStatusSnapshot? captureEddnStatusSnapshot()
+        {
+            var status = this.status;
+            if (status == null) return null;
+
+            DateTimeOffset? timestamp = status.timestamp == default
+                ? null
+                : status.timestamp.Kind == DateTimeKind.Local
+                    ? new DateTimeOffset(status.timestamp.ToUniversalTime())
+                    : new DateTimeOffset(DateTime.SpecifyKind(status.timestamp, DateTimeKind.Utc));
+            return new EddnStatusSnapshot(
+                timestamp,
+                status.BodyName,
+                status.hasLatLong,
+                status.Latitude,
+                status.Longitude);
         }
 
         private void onJournalEntry(JournalEntry entry) { /* ignore */ }

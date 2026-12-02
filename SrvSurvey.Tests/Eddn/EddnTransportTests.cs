@@ -1,16 +1,19 @@
 using Newtonsoft.Json.Linq;
+using SrvSurvey.net;
 using System.IO.Compression;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Xunit;
 
-namespace SrvSurvey.net;
+namespace SrvSurvey.Tests.Eddn;
 
 public sealed class EddnTransportTests
 {
+    private static CancellationToken ct => TestContext.Current.CancellationToken;
+
     [Fact]
-    public async Task UploadUsesGzipExactHttp11AndNoAuthentication()
+    public async Task UploadUsesGzipExactHttp11LiveSchemasAndNoAuthentication()
     {
         RecordedRequest? recorded = null;
         var transport = createTransport(async request =>
@@ -22,7 +25,8 @@ public sealed class EddnTransportTests
         var result = await transport.upload(
             message(),
             "https://eddn.edcd.io/schemas/dockinggranted/1",
-            header());
+            header(),
+            ct);
 
         Assert.True(result.isSuccess);
         Assert.NotNull(recorded);
@@ -36,17 +40,18 @@ public sealed class EddnTransportTests
 
         var payload = JObject.Parse(recorded.content);
         Assert.Equal(
-            "https://eddn.edcd.io/schemas/dockinggranted/1/test",
+            "https://eddn.edcd.io/schemas/dockinggranted/1",
             payload.Value<string>("$schemaRef"));
         var payloadHeader = Assert.IsType<JObject>(payload["header"]);
         Assert.Equal("Test Cmdr", payloadHeader.Value<string>("uploaderID"));
+        Assert.Equal("SrvSurvey", payloadHeader.Value<string>("softwareName"));
         Assert.Equal("4.1.2.3", payloadHeader.Value<string>("gameversion"));
         Assert.Equal("r123/r0 ", payloadHeader.Value<string>("gamebuild"));
         Assert.Null(payloadHeader["gameVersion"]);
     }
 
     [Fact]
-    public async Task FixedTestSchemaPolicyStillUsesTheLiveGateway()
+    public async Task LegacyTestSchemaSuffixesAreStrippedBeforeUpload()
     {
         RecordedRequest? recorded = null;
         var transport = createTransport(async request =>
@@ -55,43 +60,25 @@ public sealed class EddnTransportTests
             return new HttpResponseMessage(HttpStatusCode.OK);
         });
 
-        var result = await transport.upload(
+        var queued = EddnTransport.prepare(
             message(),
             "https://eddn.edcd.io/schemas/dockinggranted/1",
             header());
+        queued.schemaRef = "https://eddn.edcd.io/schemas/dockinggranted/1/test/test";
+
+        var result = await transport.upload(queued, ct);
 
         Assert.True(result.isSuccess);
         Assert.NotNull(recorded);
-        Assert.Equal("https://live.example.test/upload/", recorded.uri.ToString());
         Assert.Equal(
-            "https://eddn.edcd.io/schemas/dockinggranted/1/test",
-            JObject.Parse(recorded.content).Value<string>("$schemaRef"));
-    }
-
-    [Fact]
-    public async Task ExistingTestSchemaSuffixIsNotDuplicated()
-    {
-        RecordedRequest? recorded = null;
-        var transport = createTransport(async request =>
-        {
-            recorded = await record(request);
-            return new HttpResponseMessage(HttpStatusCode.OK);
-        });
-
-        await transport.upload(
-            message(),
-            "https://eddn.edcd.io/schemas/dockinggranted/1/test",
-            header());
-
-        Assert.NotNull(recorded);
-        Assert.Equal(
-            "https://eddn.edcd.io/schemas/dockinggranted/1/test",
+            "https://eddn.edcd.io/schemas/dockinggranted/1",
             JObject.Parse(recorded.content).Value<string>("$schemaRef"));
     }
 
     [Theory]
     [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1", false, "https://eddn.edcd.io/schemas/dockinggranted/1")]
     [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test", false, "https://eddn.edcd.io/schemas/dockinggranted/1")]
+    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test/test", false, "https://eddn.edcd.io/schemas/dockinggranted/1")]
     [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1", true, "https://eddn.edcd.io/schemas/dockinggranted/1/test")]
     [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test", true, "https://eddn.edcd.io/schemas/dockinggranted/1/test")]
     public void SchemaPolicyNormalizesLiveAndTestReferences(
@@ -105,46 +92,37 @@ public sealed class EddnTransportTests
     }
 
     [Fact]
-    public async Task QueuedMessageCannotSelectAnotherGateway()
+    public void PrepareUsesSingleTimestampForCreatedAndNextAttempt()
     {
-        RecordedRequest? recorded = null;
-        var transport = createTransport(async request =>
-        {
-            recorded = await record(request);
-            return new HttpResponseMessage(HttpStatusCode.OK);
-        });
-        var queued = transport.prepare(
+        var capturedAt = DateTimeOffset.Parse("2026-11-10T12:00:00Z");
+        var queued = EddnTransport.prepare(
             message(),
-            "https://eddn.edcd.io/schemas/dockinggranted/1",
-            header());
-        var result = await transport.upload(queued);
-
-        Assert.True(result.isSuccess);
-        Assert.NotNull(recorded);
-        Assert.Equal("https://live.example.test/upload/", recorded.uri.ToString());
-        Assert.Equal(
             "https://eddn.edcd.io/schemas/dockinggranted/1/test",
-            JObject.Parse(recorded.content).Value<string>("$schemaRef"));
+            header(),
+            capturedAt);
+
+        Assert.Equal(capturedAt, queued.created);
+        Assert.Equal(capturedAt, queued.nextAttempt);
+        Assert.Equal("https://eddn.edcd.io/schemas/dockinggranted/1", queued.schemaRef);
     }
 
     [Fact]
     public async Task OversizedUncompressedPayloadIsSkippedWithoutARequest()
     {
         var calls = 0;
-        var transport = createTransport(request =>
+        var transport = createTransport(_ =>
         {
             calls++;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
         });
         var oversized = message();
-        oversized["detail"] = new string(
-            'x',
-            EddnTransport.MaximumUncompressedPayloadBytes);
+        oversized["detail"] = new string('x', EddnTransport.MaximumUncompressedPayloadBytes);
 
         var result = await transport.upload(
             oversized,
             "https://eddn.edcd.io/schemas/dockinggranted/1",
-            header());
+            header(),
+            ct);
 
         Assert.Equal(0, calls);
         Assert.False(result.isSuccess);
@@ -156,7 +134,7 @@ public sealed class EddnTransportTests
     public async Task OversizedCompressedPayloadIsSkippedWithoutARequest()
     {
         var calls = 0;
-        var transport = createTransport(request =>
+        var transport = createTransport(_ =>
         {
             calls++;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
@@ -168,7 +146,8 @@ public sealed class EddnTransportTests
         var result = await transport.upload(
             oversized,
             "https://eddn.edcd.io/schemas/dockinggranted/1",
-            header());
+            header(),
+            ct);
 
         Assert.Equal(0, calls);
         Assert.False(result.isSuccess);
@@ -192,7 +171,8 @@ public sealed class EddnTransportTests
         var result = await transport.upload(
             message(),
             "https://eddn.edcd.io/schemas/dockinggranted/1",
-            header());
+            header(),
+            ct);
 
         Assert.Equal(expectedRetryable, result.isRetryable);
     }
@@ -209,7 +189,8 @@ public sealed class EddnTransportTests
         var result = await transport.upload(
             message(),
             "https://eddn.edcd.io/schemas/dockinggranted/1",
-            header());
+            header(),
+            ct);
 
         Assert.False(result.isSuccess);
         Assert.Equal(HttpStatusCode.BadRequest, result.statusCode);
@@ -243,7 +224,7 @@ public sealed class EddnTransportTests
 
     private static async Task<RecordedRequest> record(HttpRequestMessage request)
     {
-        var compressed = await request.Content!.ReadAsByteArrayAsync();
+        var compressed = await request.Content!.ReadAsByteArrayAsync(ct);
         using var input = new MemoryStream(compressed);
         using var gzip = new GZipStream(input, CompressionMode.Decompress);
         using var reader = new StreamReader(gzip, Encoding.UTF8);
@@ -255,7 +236,7 @@ public sealed class EddnTransportTests
             request.Content.Headers.ContentType?.ToString() ?? string.Empty,
             string.Join(',', request.Content.Headers.ContentEncoding),
             request.Headers.Authorization?.ToString(),
-            await reader.ReadToEndAsync());
+            await reader.ReadToEndAsync(ct));
     }
 
     private sealed record RecordedRequest(

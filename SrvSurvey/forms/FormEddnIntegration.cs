@@ -1,54 +1,60 @@
-using SrvSurvey.net;
 using SrvSurvey.Properties;
-using SrvSurvey.game;
+using SrvSurvey.widgets;
 
 namespace SrvSurvey.forms
 {
     [Draggable]
     internal sealed class FormEddnIntegration : FixedForm
     {
-        private readonly EDDN eddn;
+        private readonly bool persistedEnabled;
+        private readonly int pendingCount;
         private readonly CheckBox2 checkEnable;
-        private readonly Label labelStatus;
 
-        internal FormEddnIntegration(EDDN eddn)
+        internal FormEddnIntegration(
+            bool stagedEnabled,
+            bool persistedEnabled,
+            int pendingCount)
         {
-            ArgumentNullException.ThrowIfNull(eddn);
-            this.eddn = eddn;
+            this.persistedEnabled = persistedEnabled;
+            this.pendingCount = pendingCount;
 
+            Text = "Configure EDDN Sharing";
             Icon = Icons.set_square;
-            Text = "EDDN Sharing";
-            StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             MaximizeBox = false;
             MinimizeBox = false;
-            ClientSize = new Size(664, 501);
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(660, 496);
 
             var heading = new Label
             {
                 AutoSize = true,
                 Font = new Font(Font, FontStyle.Bold),
-                Location = new Point(16, 16),
-                Text = "Share public Elite Dangerous data with EDDN",
+                Location = new Point(20, 18),
+                Text = "Elite Dangerous Data Network (EDDN)",
             };
 
             var disclosure = new Label
             {
-                Location = new Point(16, 48),
-                Size = new Size(632, 328),
+                Location = new Point(20, 46),
+                Size = new Size(620, 326),
                 Text =
-                    "When enabled, SrvSurvey sends public game-world data from supported new journal events "
-                    + "and the Market, Outfitting, Shipyard, Fleet Carrier Materials, and navigation-route "
-                    + "companion files to the Elite Dangerous Data Network (EDDN).\r\n\r\n"
-                    + "Each upload includes the Commander name for the current game session as EDDN's uploader "
-                    + "identifier, plus game and SrvSurvey version information. EDDN obfuscates the uploader "
-                    + "identifier before relaying data. SrvSurvey removes Commander-specific event fields and "
-                    + "does not upload journal history read during startup. No EDDN account, API key, or access "
-                    + "token is required.\r\n\r\n"
-                    + "Failed uploads are stored in a local retry queue. Disabling sharing deletes pending "
-                    + "uploads. This is one global setting for all Commander sessions. Uploads pause while "
-                    + "multiple Elite clients are running because shared companion files cannot be attributed "
-                    + "safely.\r\n\r\n"
+                    "SrvSurvey can share public game-world data with the Elite Dangerous Data Network (EDDN). "
+                    + "Sharing is turned off by default until you explicitly opt in.\r\n\r\n"
+                    + "What is sent: newly observed supported journal events (including organic Log/Sample scans "
+                    + "with event-time surface coordinates when available) and the Market, Outfitting, Shipyard, "
+                    + "Fleet Carrier Materials, and NavRoute companion files. Temporary Operations stations, "
+                    + "localized strings, Commander-specific fields, and historical journal entries read at "
+                    + "startup are excluded.\r\n\r\n"
+                    + "Identity and accounts: EDDN does not require an account, API key, or login. SrvSurvey "
+                    + "sends the active session's Commander name as EDDN's uploader identifier, and EDDN "
+                    + "obfuscates it before relaying messages.\r\n\r\n"
+                    + "Local retry queue: unsent messages are queued locally while EDDN is unreachable and "
+                    + "deleted after delivery, permanent rejection, or when you disable sharing.\r\n\r\n"
+                    + "Global scope and safety: this is a global setting for all Commander sessions. Uploads "
+                    + "pause while multiple Elite clients are running because shared status and companion files "
+                    + "cannot be attributed safely. Changes apply when you click Save in Settings.\r\n\r\n"
                     + "Enable EDDN uploads in only one application at a time—for example, SrvSurvey or EDMC—to "
                     + "avoid duplicate submissions.",
             };
@@ -58,29 +64,31 @@ namespace SrvSurvey.forms
                 AutoSize = true,
                 CheckColor = SystemColors.ControlText,
                 LineColor = SystemColors.ActiveBorder,
-                Location = new Point(20, 388),
+                Location = new Point(20, 384),
                 Text = "I choose to share supported data with EDDN",
-                Checked = Game.settings.eddnUploadEnabled,
+                Checked = stagedEnabled,
             };
 
-            labelStatus = new Label
+            var labelStatus = new Label
             {
                 AutoSize = true,
-                Location = new Point(20, 420),
-                Text = statusText(),
+                Location = new Point(20, 416),
+                Text = pendingCount == 0
+                    ? "Local retry queue: empty"
+                    : $"Local retry queue: {pendingCount:N0} pending upload(s)",
             };
 
-            var btnSave = new DrawButton
+            var btnOk = new DrawButton
             {
                 Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
                 DrawBorder = true,
                 FlatStyle = FlatStyle.Flat,
                 ForeColor = Color.Black,
-                Location = new Point(466, 458),
+                Location = new Point(466, 454),
                 Size = new Size(88, 27),
-                Text = "&Save",
+                Text = "&OK",
             };
-            btnSave.Click += save_Click;
+            btnOk.Click += ok_Click;
 
             var btnCancel = new DrawButton
             {
@@ -89,42 +97,35 @@ namespace SrvSurvey.forms
                 DrawBorder = true,
                 FlatStyle = FlatStyle.Flat,
                 ForeColor = Color.Black,
-                Location = new Point(560, 458),
+                Location = new Point(560, 454),
                 Size = new Size(88, 27),
                 Text = "&Cancel",
             };
             btnCancel.Click += (_, _) => Close();
 
-            AcceptButton = btnSave;
+            AcceptButton = btnOk;
             CancelButton = btnCancel;
             Controls.AddRange([
                 heading,
                 disclosure,
                 checkEnable,
                 labelStatus,
-                btnSave,
+                btnOk,
                 btnCancel,
             ]);
 
             BaseForm.applyThemeWithCustomControls(this);
         }
 
-        private string statusText()
-        {
-            var pending = eddn.pendingCount;
-            return pending == 0
-                ? "Local retry queue: empty"
-                : $"Local retry queue: {pending:N0} pending upload(s)";
-        }
+        internal bool eddnUploadEnabled => checkEnable.Checked;
 
-        private void save_Click(object? sender, EventArgs e)
+        private void ok_Click(object? sender, EventArgs e)
         {
-            var enabled = checkEnable.Checked;
-            if (Game.settings.eddnUploadEnabled
-                && !enabled
-                && eddn.pendingCount > 0
+            if (persistedEnabled
+                && !checkEnable.Checked
+                && pendingCount > 0
                 && MessageBox.Show(
-                    "Disabling EDDN sharing will delete all pending uploads. Continue?",
+                    "Disabling EDDN sharing will delete all pending uploads when you save Settings. Continue?",
                     "Disable EDDN sharing?",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning) != DialogResult.Yes)
@@ -132,49 +133,8 @@ namespace SrvSurvey.forms
                 return;
             }
 
-            var previous = Game.settings.eddnUploadEnabled;
-            try
-            {
-                Game.settings.eddnUploadEnabled = enabled;
-                Game.settings.Save();
-                eddn.setEnabled(enabled);
-                DialogResult = DialogResult.OK;
-                Close();
-            }
-            catch (Exception ex)
-            {
-                Game.settings.eddnUploadEnabled = previous;
-                List<string> rollbackErrors = [];
-                try
-                {
-                    Game.settings.Save();
-                }
-                catch (Exception rollbackError)
-                {
-                    rollbackErrors.Add($"Consent rollback could not be saved: {rollbackError.Message}");
-                }
-
-                try
-                {
-                    eddn.setEnabled(previous);
-                }
-                catch (Exception rollbackError)
-                {
-                    rollbackErrors.Add($"EDDN runtime rollback failed: {rollbackError.Message}");
-                }
-
-                var detail = rollbackErrors.Count == 0
-                    ? $"The previous sharing choice was restored.\r\n\r\n{ex.Message}"
-                    : $"The previous sharing choice could not be fully restored.\r\n\r\n"
-                        + $"Original error: {ex.Message}\r\n"
-                        + string.Join("\r\n", rollbackErrors);
-                MessageBox.Show(
-                    $"SrvSurvey could not save the EDDN sharing choice. {detail}",
-                    "EDDN sharing",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Error);
-                labelStatus.Text = statusText();
-            }
+            DialogResult = DialogResult.OK;
+            Close();
         }
     }
 }

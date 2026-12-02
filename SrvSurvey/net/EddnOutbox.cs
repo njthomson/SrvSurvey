@@ -1,11 +1,15 @@
 using Newtonsoft.Json;
+using SrvSurvey.game;
+using System.Diagnostics;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
 namespace SrvSurvey.net
 {
     /// <summary>
-    /// A durable, ordered EDDN replay queue modelled after EDMC's sender queue.
+    /// A durable, ordered EDDN replay queue modelled after EDMC's sender queue
+    /// (https://github.com/EDCD/EDMarketConnector/blob/main/plugins/eddn.py).
     /// Messages are persisted before the first network attempt and transient
     /// failures wait at least one minute before another attempt.
     /// </summary>
@@ -15,6 +19,8 @@ namespace SrvSurvey.net
         private static readonly TimeSpan sendSpacing = TimeSpan.FromMilliseconds(400);
         private static readonly TimeSpan minimumRetryDelay = TimeSpan.FromMinutes(1);
         private static readonly TimeSpan maximumRetryDelay = TimeSpan.FromMinutes(30);
+        private static readonly TimeSpan ownershipRetryDelay = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan defaultSuccessLogInterval = TimeSpan.FromMinutes(15);
         private const int defaultMaximumPendingMessages = 4096;
         private const long defaultMaximumStoreBytes = 64L * 1024 * 1024;
 
@@ -28,15 +34,17 @@ namespace SrvSurvey.net
         private readonly Func<bool> runtimeUploadAllowed;
         private readonly int maximumPendingMessages;
         private readonly long maximumStoreBytes;
-        private readonly object sync = new();
+        private readonly SuccessLogAggregator successLogs;
+        private readonly Lock sync = new();
         private readonly SemaphoreSlim processing = new(1, 1);
         private readonly System.Threading.Timer timer;
         private readonly CancellationTokenSource shutdown = new();
         private CancellationTokenSource activityCancellation = new();
-        private List<EddnQueuedMessage> pending;
+        private List<EddnQueuedMessage> pending = [];
         private readonly Dictionary<Guid, long> persistedBytes = [];
         private readonly HashSet<Guid> loadCycleIds = [];
         private long storeBytes;
+        private int cachedPendingCount;
         private FileStream? ownershipLease;
         private bool enabled;
         private bool suspended;
@@ -47,12 +55,27 @@ namespace SrvSurvey.net
         internal EddnOutbox(
             string filepath,
             EddnTransport transport,
+            Func<bool>? runtimeUploadAllowed = null)
+            : this(
+                filepath,
+                transport,
+                log: null,
+                utcNow: null,
+                automaticProcessing: true,
+                runtimeUploadAllowed: runtimeUploadAllowed)
+        {
+        }
+
+        internal EddnOutbox(
+            string filepath,
+            EddnTransport transport,
             Action<string>? log = null,
             Func<DateTimeOffset>? utcNow = null,
             bool automaticProcessing = true,
             Func<bool>? runtimeUploadAllowed = null,
             int maximumPendingMessages = defaultMaximumPendingMessages,
-            long maximumStoreBytes = defaultMaximumStoreBytes)
+            long maximumStoreBytes = defaultMaximumStoreBytes,
+            TimeSpan? successLogInterval = null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(filepath);
             ArgumentNullException.ThrowIfNull(transport);
@@ -60,39 +83,28 @@ namespace SrvSurvey.net
                 throw new ArgumentOutOfRangeException(nameof(maximumPendingMessages));
             if (maximumStoreBytes <= 0)
                 throw new ArgumentOutOfRangeException(nameof(maximumStoreBytes));
+
             this.filepath = filepath;
             storeFolder = filepath + ".d";
             ownershipPath = getOwnershipPath(filepath);
             this.transport = transport;
-            this.log = log ?? (_ => { });
+            this.log = log ?? (message => Game.log(message));
             this.utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
             this.automaticProcessing = automaticProcessing;
             this.runtimeUploadAllowed = runtimeUploadAllowed ?? (() => true);
             this.maximumPendingMessages = maximumPendingMessages;
             this.maximumStoreBytes = maximumStoreBytes;
-            pending = [];
+            successLogs = new SuccessLogAggregator(
+                this.utcNow,
+                successLogInterval ?? defaultSuccessLogInterval);
             timer = new System.Threading.Timer(
                 _ => triggerProcessing(),
                 null,
                 Timeout.InfiniteTimeSpan,
                 Timeout.InfiniteTimeSpan);
-
-            List<string> ownershipLogs = [];
-            lock (sync)
-            {
-                tryAcquireOwnershipLocked(ownershipLogs);
-            }
-
-            writeLogs(ownershipLogs);
         }
 
-        internal int pendingCount
-        {
-            get
-            {
-                lock (sync) return pending.Count;
-            }
-        }
+        internal int pendingCount => Volatile.Read(ref cachedPendingCount);
 
         internal bool hasExclusiveOwnership
         {
@@ -104,64 +116,70 @@ namespace SrvSurvey.net
 
         internal void setEnabled(bool value, bool discardPendingWhenDisabled)
         {
-            var changed = false;
             string? persistenceLog = null;
             string? sharingLog = null;
             CancellationTokenSource? cancellation = null;
             List<string> ownershipLogs = [];
-            var canSchedule = false;
-            var acquiredOwnership = false;
+            TimeSpan? scheduleDelay = null;
+            var shouldStopTimer = false;
             lock (sync)
             {
                 if (disposed) return;
-                if (value || discardPendingWhenDisabled)
+
+                var changed = enabled != value;
+                var shouldAcquire = value
+                    || (discardPendingWhenDisabled
+                        && (enabled || ownershipLease is not null || Directory.Exists(storeFolder)));
+                var acquiredOwnership = false;
+                if (shouldAcquire)
                 {
                     var hadOwnership = ownershipLease is not null;
                     tryAcquireOwnershipLocked(ownershipLogs);
-                    acquiredOwnership = !hadOwnership
-                        && ownershipLease is not null;
+                    acquiredOwnership = !hadOwnership && ownershipLease is not null;
                 }
 
-                changed = enabled != value;
                 enabled = value;
                 if (!enabled)
                 {
                     cancellation = replaceActivityCancellationLocked();
                     if (discardPendingWhenDisabled
                         && ownershipLease is not null
-                        && (pending.Count > 0 || loadingTruncated))
+                        && (pending.Count > 0 || loadingTruncated || Directory.Exists(storeFolder)))
                     {
                         var count = pending.Count;
                         var includedUnloadedFiles = loadingTruncated;
-                        pending.Clear();
-                        persistedBytes.Clear();
-                        loadCycleIds.Clear();
-                        storeBytes = 0;
-                        loadingTruncated = false;
+                        clearPendingStateLocked();
                         persistenceLog = deleteStore();
-                        sharingLog = includedUnloadedFiles
-                            ? "EDDN discarded all pending uploads because sharing was disabled."
-                            : $"EDDN discarded {count:N0} pending upload(s) because sharing was disabled.";
+                        if (count > 0 || includedUnloadedFiles)
+                        {
+                            sharingLog = includedUnloadedFiles
+                                ? "EDDN discarded all pending uploads because sharing was disabled."
+                                : $"EDDN discarded {count:N0} pending upload(s) because sharing was disabled.";
+                        }
                     }
 
+                    shouldStopTimer = true;
                 }
-
-                canSchedule = enabled
-                    && !suspended
-                    && ownershipLease is not null;
-                if (canSchedule
-                    && (changed || acquiredOwnership)
-                    && automaticProcessing)
+                else if (suspended)
                 {
-                    schedule(startupDelay);
+                    shouldStopTimer = true;
                 }
-                else if (!canSchedule)
+                else if (ownershipLease is null)
                 {
-                    stopTimer();
+                    scheduleDelay = ownershipRetryDelay;
+                }
+                else if (changed || acquiredOwnership)
+                {
+                    scheduleDelay = startupDelay;
                 }
             }
 
-            cancellation?.Cancel();
+            cancelAndDispose(cancellation);
+            if (shouldStopTimer)
+                stopTimer();
+            else if (scheduleDelay.HasValue)
+                schedule(scheduleDelay.Value);
+
             if (!value) releaseOwnershipIfIdle();
             writeLogs(ownershipLogs);
             writeLog(persistenceLog);
@@ -172,7 +190,8 @@ namespace SrvSurvey.net
         {
             CancellationTokenSource? cancellation = null;
             List<string> ownershipLogs = [];
-            var shouldSchedule = false;
+            TimeSpan? scheduleDelay = null;
+            var shouldStopTimer = false;
             lock (sync)
             {
                 if (disposed || suspended == value) return;
@@ -180,36 +199,37 @@ namespace SrvSurvey.net
                 if (suspended)
                 {
                     cancellation = replaceActivityCancellationLocked();
+                    shouldStopTimer = true;
                 }
                 else if (enabled)
                 {
                     tryAcquireOwnershipLocked(ownershipLogs);
-                    shouldSchedule = ownershipLease is not null;
-                }
-
-                if (suspended)
-                {
-                    stopTimer();
-                }
-                else if (shouldSchedule && automaticProcessing)
-                {
-                    schedule(TimeSpan.Zero);
+                    if (ownershipLease is null)
+                        scheduleDelay = ownershipRetryDelay;
+                    else if (pending.Count > 0)
+                        scheduleDelay = TimeSpan.Zero;
                 }
             }
 
-            cancellation?.Cancel();
+            cancelAndDispose(cancellation);
+            if (shouldStopTimer)
+                stopTimer();
+            else if (scheduleDelay.HasValue)
+                schedule(scheduleDelay.Value);
+
             writeLogs(ownershipLogs);
         }
 
-        internal bool enqueue(EddnQueuedMessage message)
+        internal bool enqueue(EddnQueuedMessage message, bool allowWhileSuspended = false)
         {
             ArgumentNullException.ThrowIfNull(message);
             string? persistenceLog = null;
             var queued = false;
+            var shouldSchedule = false;
             lock (sync)
             {
                 if (!enabled
-                    || suspended
+                    || (!allowWhileSuspended && suspended)
                     || disposed
                     || ownershipLease is null)
                 {
@@ -229,14 +249,18 @@ namespace SrvSurvey.net
                         pending.Remove(message);
                     }
                     else
+                    {
+                        Volatile.Write(ref cachedPendingCount, pending.Count);
                         queued = true;
+                        shouldSchedule = !suspended;
+                    }
                 }
             }
 
             writeLog(persistenceLog);
             if (!queued) return false;
 
-            if (automaticProcessing) schedule(TimeSpan.Zero);
+            if (shouldSchedule) schedule(TimeSpan.Zero);
             return true;
         }
 
@@ -245,138 +269,71 @@ namespace SrvSurvey.net
             if (!await processing.WaitAsync(0, cancellationToken).ConfigureAwait(false)) return;
             try
             {
+                if (!ensureOwnershipForProcessing()) return;
+
                 while (true)
                 {
-                    bool mayUpload;
-                    try
-                    {
-                        mayUpload = runtimeUploadAllowed();
-                    }
-                    catch
-                    {
-                        // Runtime attribution and consent checks fail closed.
-                        mayUpload = false;
-                    }
+                    if (!checkRuntimeUploadAllowed()) return;
 
-                    if (!mayUpload)
+                    if (!tryDequeueReadyMessage(
+                        cancellationToken,
+                        out var next,
+                        out var combined,
+                        out var nextDelay))
                     {
-                        lock (sync)
-                        {
-                            if (enabled
-                                && !suspended
-                                && !disposed
-                                && ownershipLease is not null)
-                            {
-                                schedule(startupDelay);
-                            }
-                        }
+                        if (nextDelay.HasValue)
+                            schedule(nextDelay.Value);
+                        else
+                            stopTimer();
                         return;
                     }
 
-                    EddnQueuedMessage? next;
-                    CancellationToken activityToken;
-                    lock (sync)
+                    using (combined)
                     {
-                        if (!enabled
-                            || suspended
-                            || disposed
-                            || ownershipLease is null)
+                        EddnUploadResult? result = null;
+                        Exception? failure = null;
+                        try
+                        {
+                            result = await transport.upload(next!, combined!.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (
+                            cancellationToken.IsCancellationRequested)
+                        {
+                            throw;
+                        }
+                        catch (OperationCanceledException) when (
+                            shutdown.IsCancellationRequested || combined!.IsCancellationRequested)
                         {
                             return;
                         }
-
-                        var now = utcNow();
-                        next = nextDueLocked(now);
-                        if (next == null)
+                        catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
                         {
-                            scheduleNextLocked(now);
-                            return;
+                            failure = ex;
                         }
 
-                        activityToken = activityCancellation.Token;
-                    }
+                        var continueLoop = applyUploadOutcome(
+                            next!,
+                            result,
+                            failure,
+                            out var outcomeDelay,
+                            out var stopAfterOutcome);
+                        if (stopAfterOutcome)
+                            stopTimer();
+                        else if (outcomeDelay.HasValue)
+                            schedule(outcomeDelay.Value);
 
-                    EddnUploadResult? result = null;
-                    Exception? failure = null;
-                    try
-                    {
-                        using var combined = CancellationTokenSource.CreateLinkedTokenSource(
-                            shutdown.Token,
-                            activityToken,
-                            cancellationToken);
-                        result = await transport.upload(next, combined.Token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException) when (
-                        cancellationToken.IsCancellationRequested)
-                    {
-                        throw;
-                    }
-                    catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
-                    {
-                        failure = ex;
-                    }
+                        if (!continueLoop) return;
 
-                    var retry = failure != null || result?.isRetryable == true;
-                    string? persistenceLog = null;
-                    string? resultLog = null;
-                    List<string> reloadLogs = [];
-                    lock (sync)
-                    {
-                        if (!enabled || suspended || disposed)
+                        try
+                        {
+                            await Task.Delay(sendSpacing, combined!.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (
+                            !cancellationToken.IsCancellationRequested)
                         {
                             return;
                         }
-
-                        if (!pending.Any(item => item.id == next.id)) continue;
-                        if (retry)
-                        {
-                            next.attempts++;
-                            var retryAt = utcNow() + getRetryDelay(next.attempts);
-                            next.nextAttempt = retryAt;
-                            persistMessage(next, out persistenceLog);
-                            var detail = failure?.Message
-                                ?? result?.responseDetail
-                                ?? result?.reasonPhrase
-                                ?? "request failed";
-                            resultLog = $"EDDN upload for {eventName(next)} will retry after {retryAt:u}: {singleLine(detail)}";
-                            scheduleNextLocked(utcNow());
-                        }
-                        else
-                        {
-                            pending.RemoveAll(item => item.id == next.id);
-                            persistenceLog = deleteMessage(next);
-                            if (pending.Count == 0)
-                            {
-                                if (loadingTruncated)
-                                    pending = load(
-                                        reloadLogs,
-                                        continueTruncatedLoad: true);
-                                else
-                                    persistenceLog ??= deleteStore();
-                            }
-
-                            if (result?.isSuccess == true)
-                            {
-                                resultLog = $"EDDN uploaded {eventName(next)} to the live gateway.";
-                            }
-                            else
-                            {
-                                var detail = result?.skipReason
-                                    ?? result?.responseDetail
-                                    ?? result?.reasonPhrase
-                                    ?? "request was rejected";
-                                resultLog = $"EDDN dropped {eventName(next)} without retry: {singleLine(detail)}";
-                            }
-                        }
                     }
-
-                    // Logging can ultimately marshal to the UI. Never invoke it while
-                    // holding the queue lock or Settings can deadlock against this worker.
-                    writeLog(persistenceLog);
-                    writeLog(resultLog);
-                    writeLogs(reloadLogs);
-
-                    await Task.Delay(sendSpacing, cancellationToken).ConfigureAwait(false);
                 }
             }
             finally
@@ -392,11 +349,7 @@ namespace SrvSurvey.net
             lock (sync)
             {
                 if (ownershipLease is null) return;
-                pending.Clear();
-                persistedBytes.Clear();
-                loadCycleIds.Clear();
-                storeBytes = 0;
-                loadingTruncated = false;
+                clearPendingStateLocked();
                 persistenceLog = deleteStore();
             }
             writeLog(persistenceLog);
@@ -413,7 +366,8 @@ namespace SrvSurvey.net
                 suspended = true;
                 cancellation = replaceActivityCancellationLocked();
             }
-            cancellation.Cancel();
+
+            cancelAndDispose(cancellation);
             shutdown.Cancel();
             timer.Dispose();
 
@@ -429,9 +383,168 @@ namespace SrvSurvey.net
                 }
             }
 
-            // processDue may still be between its disposed check and WaitAsync, or
-            // may still need to release the semaphore. The active worker releases
-            // the store lease from its finally block before another process can use it.
+            var finalSummary = successLogs.flushSummary();
+            writeLog(finalSummary);
+        }
+
+        private bool ensureOwnershipForProcessing()
+        {
+            List<string> ownershipLogs = [];
+            var hasOwnership = false;
+            var retryLater = false;
+            lock (sync)
+            {
+                if (!enabled || suspended || disposed) return false;
+                if (ownershipLease is null)
+                    tryAcquireOwnershipLocked(ownershipLogs);
+
+                hasOwnership = ownershipLease is not null;
+                retryLater = !hasOwnership;
+            }
+
+            writeLogs(ownershipLogs);
+            if (retryLater) schedule(ownershipRetryDelay);
+            return hasOwnership;
+        }
+
+        private bool checkRuntimeUploadAllowed()
+        {
+            bool mayUpload;
+            try
+            {
+                mayUpload = runtimeUploadAllowed();
+            }
+            catch
+            {
+                // Runtime attribution checks fail closed.
+                mayUpload = false;
+            }
+
+            if (mayUpload) return true;
+
+            var reschedule = false;
+            lock (sync)
+            {
+                reschedule = enabled
+                    && !suspended
+                    && !disposed
+                    && ownershipLease is not null;
+            }
+
+            if (reschedule) schedule(startupDelay);
+            return false;
+        }
+
+        private bool tryDequeueReadyMessage(
+            CancellationToken cancellationToken,
+            out EddnQueuedMessage? next,
+            out CancellationTokenSource? combined,
+            out TimeSpan? nextDelay)
+        {
+            next = null;
+            combined = null;
+            nextDelay = null;
+            lock (sync)
+            {
+                if (!enabled
+                    || suspended
+                    || disposed
+                    || ownershipLease is null)
+                {
+                    return false;
+                }
+
+                var now = utcNow();
+                next = nextDueLocked(now);
+                if (next == null || next.nextAttempt > now)
+                {
+                    next = null;
+                    nextDelay = computeNextDelayLocked(now);
+                    return false;
+                }
+
+                combined = CancellationTokenSource.CreateLinkedTokenSource(
+                    shutdown.Token,
+                    activityCancellation.Token,
+                    cancellationToken);
+                return true;
+            }
+        }
+
+        private bool applyUploadOutcome(
+            EddnQueuedMessage next,
+            EddnUploadResult? result,
+            Exception? failure,
+            out TimeSpan? nextDelay,
+            out bool shouldStopTimer)
+        {
+            nextDelay = null;
+            shouldStopTimer = false;
+            var retry = failure != null || result?.isRetryable == true;
+            string? persistenceLog = null;
+            string? resultLog = null;
+            List<string> reloadLogs = [];
+            lock (sync)
+            {
+                if (!enabled || suspended || disposed)
+                {
+                    return false;
+                }
+
+                if (!pending.Any(item => item.id == next.id)) return true;
+                if (retry)
+                {
+                    next.attempts++;
+                    var retryAt = utcNow() + getRetryDelay(next.attempts);
+                    next.nextAttempt = retryAt;
+                    persistMessage(next, out persistenceLog);
+                    var detail = failure?.Message
+                        ?? result?.responseDetail
+                        ?? result?.reasonPhrase
+                        ?? "request failed";
+                    resultLog = $"EDDN upload for {eventName(next)} will retry after {retryAt:u}: {singleLine(detail)}";
+                    nextDelay = computeNextDelayLocked(utcNow());
+                    shouldStopTimer = !nextDelay.HasValue;
+                }
+                else
+                {
+                    pending.RemoveAll(item => item.id == next.id);
+                    Volatile.Write(ref cachedPendingCount, pending.Count);
+                    persistenceLog = deleteMessage(next);
+                    if (pending.Count == 0)
+                    {
+                        if (loadingTruncated)
+                        {
+                            pending = load(reloadLogs, continueTruncatedLoad: true);
+                            Volatile.Write(ref cachedPendingCount, pending.Count);
+                        }
+                        else
+                        {
+                            persistenceLog ??= deleteStore();
+                        }
+                    }
+
+                    if (result?.isSuccess == true)
+                    {
+                        resultLog = successLogs.recordSuccess();
+                    }
+                    else
+                    {
+                        var detail = result?.skipReason
+                            ?? result?.responseDetail
+                            ?? result?.reasonPhrase
+                            ?? "request was rejected";
+                        resultLog = $"EDDN dropped {eventName(next)} without retry: {singleLine(detail)}";
+                    }
+                }
+            }
+
+            // Logging can ultimately marshal to the UI. Never invoke it while
+            // holding the queue lock or Settings can deadlock against this worker.
+            writeLog(persistenceLog);
+            writeLog(resultLog);
+            writeLogs(reloadLogs);
+            return true;
         }
 
         private void triggerProcessing()
@@ -458,18 +571,18 @@ namespace SrvSurvey.net
             }
         }
 
-        private void scheduleNextLocked(DateTimeOffset now)
+        private TimeSpan? computeNextDelayLocked(DateTimeOffset now)
         {
             if (!enabled
                 || suspended
                 || ownershipLease is null
                 || pending.Count == 0)
             {
-                stopTimer();
-                return;
+                return null;
             }
 
-            schedule(pending.Min(item => item.nextAttempt) - now);
+            var delay = pending.Min(item => item.nextAttempt) - now;
+            return delay < TimeSpan.Zero ? TimeSpan.Zero : delay;
         }
 
         private EddnQueuedMessage? nextDueLocked(DateTimeOffset now)
@@ -494,7 +607,6 @@ namespace SrvSurvey.net
             storeBytes = 0;
             loadingTruncated = false;
             var loaded = loadMessageFiles(messages, loadCycleIds);
-            migrateLegacyStore(loaded, messages);
             foreach (var item in loaded) loadCycleIds.Add(item.id);
             if (!loadingTruncated) loadCycleIds.Clear();
             return loaded
@@ -527,10 +639,7 @@ namespace SrvSurvey.net
                 {
                     var length = new FileInfo(path).Length;
                     if (length <= 0)
-                    {
-                        throw new InvalidDataException(
-                            "the queue contained an empty entry");
-                    }
+                        throw new InvalidDataException("the queue contained an empty entry");
 
                     var item = JsonConvert.DeserializeObject<EddnQueuedMessage>(
                         File.ReadAllText(path));
@@ -578,51 +687,6 @@ namespace SrvSurvey.net
             return loaded;
         }
 
-        private void migrateLegacyStore(
-            List<EddnQueuedMessage> loaded,
-            List<string> messages)
-        {
-            if (!File.Exists(filepath)) return;
-            try
-            {
-                if (new FileInfo(filepath).Length > maximumStoreBytes)
-                    throw new InvalidDataException(
-                        $"the queue exceeded {maximumStoreBytes / 1024 / 1024:N0} MiB");
-
-                var legacy = JsonConvert.DeserializeObject<List<EddnQueuedMessage>>(
-                    File.ReadAllText(filepath)) ?? [];
-                if (legacy.Count + loaded.Count > maximumPendingMessages)
-                    throw new InvalidDataException("the queue contained excessive entries");
-
-                var ids = loaded.Select(item => item.id).ToHashSet();
-                var migrated = true;
-                foreach (var item in legacy)
-                {
-                    normalize(item);
-                    if (!isValid(item))
-                        throw new InvalidDataException("the queue contained invalid or excessive entries");
-                    if (!ids.Add(item.id)) continue;
-                    loaded.Add(item);
-                    if (!persistMessage(item, out var error))
-                    {
-                        migrated = false;
-                        if (error != null) messages.Add(error);
-                    }
-                }
-
-                if (migrated) File.Delete(filepath);
-            }
-            catch (Exception ex) when (
-                ex is IOException
-                    or JsonException
-                    or UnauthorizedAccessException
-                    or InvalidDataException)
-            {
-                quarantine(filepath, messages);
-                messages.Add($"EDDN could not load its legacy pending uploads: {ex.Message}");
-            }
-        }
-
         private bool persistMessage(EddnQueuedMessage message, out string? errorLog)
         {
             errorLog = null;
@@ -630,9 +694,9 @@ namespace SrvSurvey.net
             {
                 Directory.CreateDirectory(storeFolder);
                 var json = JsonConvert.SerializeObject(message, Formatting.None);
-                var bytes = Encoding.UTF8.GetByteCount(json);
+                var bytes = Encoding.UTF8.GetBytes(json);
                 var previousBytes = persistedBytes.GetValueOrDefault(message.id);
-                if (storeBytes - previousBytes + bytes > maximumStoreBytes)
+                if (storeBytes - previousBytes + bytes.Length > maximumStoreBytes)
                 {
                     errorLog =
                         $"EDDN did not grow its local queue beyond {maximumStoreBytes / 1024 / 1024:N0} MiB.";
@@ -641,10 +705,21 @@ namespace SrvSurvey.net
 
                 var path = messagePath(message.id);
                 var temporary = path + ".tmp";
-                File.WriteAllText(temporary, json);
+                using (var file = new FileStream(
+                    temporary,
+                    FileMode.Create,
+                    FileAccess.Write,
+                    FileShare.None,
+                    4096,
+                    FileOptions.WriteThrough))
+                {
+                    file.Write(bytes, 0, bytes.Length);
+                    file.Flush(flushToDisk: true);
+                }
+
                 File.Move(temporary, path, true);
-                persistedBytes[message.id] = bytes;
-                storeBytes = storeBytes - previousBytes + bytes;
+                persistedBytes[message.id] = bytes.Length;
+                storeBytes = storeBytes - previousBytes + bytes.Length;
                 return true;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -676,18 +751,27 @@ namespace SrvSurvey.net
         {
             try
             {
-                if (File.Exists(filepath)) File.Delete(filepath);
-                var temporary = filepath + ".tmp";
-                if (File.Exists(temporary)) File.Delete(temporary);
                 if (Directory.Exists(storeFolder)) Directory.Delete(storeFolder, recursive: true);
                 persistedBytes.Clear();
+                loadCycleIds.Clear();
                 storeBytes = 0;
+                loadingTruncated = false;
                 return null;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 return $"EDDN could not remove its empty queue: {ex.Message}";
             }
+        }
+
+        private void clearPendingStateLocked()
+        {
+            pending.Clear();
+            persistedBytes.Clear();
+            loadCycleIds.Clear();
+            storeBytes = 0;
+            loadingTruncated = false;
+            Volatile.Write(ref cachedPendingCount, 0);
         }
 
         private string messagePath(Guid id)
@@ -697,18 +781,16 @@ namespace SrvSurvey.net
 
         private static void normalize(EddnQueuedMessage? item)
         {
-            if (item == null) return;
-            if (string.IsNullOrWhiteSpace(item.schemaRef)) return;
-            item.schemaRef = EddnTransport.applySchemaPolicy(
-                item.schemaRef,
-                EddnTransport.testSchemasEnabled);
+            if (item == null || string.IsNullOrWhiteSpace(item.schemaRef)) return;
+            item.schemaRef = EddnTransport.normalizeSchemaReference(item.schemaRef);
         }
 
         private static void quarantine(string path, List<string> messages)
         {
+            if (Debugger.IsAttached) Debugger.Break();
             var backup = path
                 + ".bad-"
-                + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss")
+                + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture)
                 + "-"
                 + Guid.NewGuid().ToString("N");
             try
@@ -738,9 +820,7 @@ namespace SrvSurvey.net
         private void writeLogs(IEnumerable<string> messages)
         {
             foreach (var message in messages)
-            {
                 writeLog(message);
-            }
         }
 
         private bool tryAcquireOwnershipLocked(List<string> messages)
@@ -756,6 +836,7 @@ namespace SrvSurvey.net
                     FileAccess.ReadWrite,
                     FileShare.None);
                 pending = load(messages);
+                Volatile.Write(ref cachedPendingCount, pending.Count);
                 if (ownershipWarningReported)
                 {
                     messages.Add(
@@ -786,6 +867,19 @@ namespace SrvSurvey.net
             return previous;
         }
 
+        private static void cancelAndDispose(CancellationTokenSource? cancellation)
+        {
+            if (cancellation is null) return;
+            try
+            {
+                cancellation.Cancel();
+            }
+            finally
+            {
+                cancellation.Dispose();
+            }
+        }
+
         private void releaseOwnershipIfIdle()
         {
             if (!processing.Wait(0)) return;
@@ -801,12 +895,15 @@ namespace SrvSurvey.net
 
         private void releaseOwnershipIfInactive()
         {
+            FileStream? lease;
             lock (sync)
             {
                 if (enabled && !disposed) return;
-                ownershipLease?.Dispose();
+                lease = ownershipLease;
                 ownershipLease = null;
             }
+
+            lease?.Dispose();
         }
 
         private static bool isValid(EddnQueuedMessage? message)
@@ -831,9 +928,7 @@ namespace SrvSurvey.net
         {
             var normalizedPath = Path.GetFullPath(filepath);
             if (OperatingSystem.IsWindows())
-            {
                 normalizedPath = normalizedPath.ToUpperInvariant();
-            }
 
             var hash = Convert.ToHexString(
                 SHA256.HashData(Encoding.UTF8.GetBytes(normalizedPath)));
@@ -865,6 +960,54 @@ namespace SrvSurvey.net
             return text.Length <= EddnTransport.MaximumResponseDetailBytes
                 ? text
                 : text[..EddnTransport.MaximumResponseDetailBytes];
+        }
+
+        private sealed class SuccessLogAggregator
+        {
+            private readonly Lock sync = new();
+            private readonly Func<DateTimeOffset> utcNow;
+            private readonly TimeSpan interval;
+            private DateTimeOffset? windowStartedAt;
+            private long count;
+
+            internal SuccessLogAggregator(Func<DateTimeOffset> utcNow, TimeSpan interval)
+            {
+                this.utcNow = utcNow;
+                this.interval = interval > TimeSpan.Zero ? interval : defaultSuccessLogInterval;
+            }
+
+            internal string? recordSuccess()
+            {
+                lock (sync)
+                {
+                    var now = utcNow();
+                    if (windowStartedAt is { } startedAt && now - startedAt >= interval)
+                    {
+                        var completed = count;
+                        windowStartedAt = now;
+                        count = 1;
+                        return completed > 0
+                            ? $"EDDN uploaded {completed:N0} message(s) in the previous 15-minute activity window."
+                            : null;
+                    }
+
+                    windowStartedAt ??= now;
+                    count++;
+                    return null;
+                }
+            }
+
+            internal string? flushSummary()
+            {
+                lock (sync)
+                {
+                    if (count <= 0) return null;
+                    var completed = count;
+                    count = 0;
+                    windowStartedAt = null;
+                    return $"EDDN uploaded {completed:N0} message(s) in the active session window.";
+                }
+            }
         }
     }
 }

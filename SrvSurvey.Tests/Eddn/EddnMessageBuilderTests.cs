@@ -1,7 +1,8 @@
 using Newtonsoft.Json.Linq;
+using SrvSurvey.net;
 using Xunit;
 
-namespace SrvSurvey.net;
+namespace SrvSurvey.Tests.Eddn;
 
 public sealed class EddnMessageBuilderTests
 {
@@ -35,7 +36,7 @@ public sealed class EddnMessageBuilderTests
     }
 
     [Fact]
-    public void CodexBodyContextRequiresStatusAndTrackedBodyAgreement()
+    public void CodexBodyIdRequiresStatusAndTrackedBodyAgreementWhileKeepingKnownStatusName()
     {
         var raw = JObject.Parse(
             """
@@ -49,8 +50,27 @@ public sealed class EddnMessageBuilderTests
             out var reason);
 
         Assert.True(built, reason);
-        Assert.Null(prepared!.message["BodyName"]);
+        Assert.Equal("Test A 2", prepared!.message.Value<string>("BodyName"));
         Assert.Null(prepared.message["BodyID"]);
+    }
+
+    [Fact]
+    public void CodexWithExplicitConflictingBodyIdDoesNotAdoptStatusBodyName()
+    {
+        var raw = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T12:00:00Z","event":"CodexEntry","System":"Test A","SystemAddress":123,"EntryID":10,"BodyID":9}
+            """);
+
+        var built = EddnMessageSanitizer.tryBuildJournal(
+            raw,
+            context(statusBody: "Test A 1", trackedBody: "Test A 1", trackedBodyId: 4),
+            out var prepared,
+            out var reason);
+
+        Assert.True(built, reason);
+        Assert.Equal(9, prepared!.message.Value<int>("BodyID"));
+        Assert.Null(prepared.message["BodyName"]);
     }
 
     [Fact]
@@ -116,6 +136,99 @@ public sealed class EddnMessageBuilderTests
             out _,
             out var locationReason));
         Assert.Contains("tracked system", locationReason);
+    }
+
+    [Theory]
+    [InlineData("Log", true, true)]
+    [InlineData("Sample", true, false)]
+    [InlineData("Analyse", false, false)]
+    public void ScanOrganicPublishesLogAndSampleWithExactEventTimeCoordinatesOnly(
+        string scanType,
+        bool expectedBuilt,
+        bool matchingStatusTimestamp)
+    {
+        var raw = JObject.Parse(
+            $$"""
+            {"timestamp":"2026-11-10T12:00:02Z","event":"ScanOrganic","ScanType":"{{scanType}}","Genus":"$Genus_Name;","Genus_Localised":"Genus","Species":"$Species_Name;","Variant":"$Variant_Name;","SystemAddress":123,"Body":4}
+            """);
+        var status = new EddnStatusSnapshot(
+            DateTimeOffset.Parse(matchingStatusTimestamp ? "2026-11-10T12:00:02Z" : "2026-11-10T12:00:03Z"),
+            "Test A 1",
+            hasLatLong: true,
+            latitude: 12.5,
+            longitude: -43.25);
+
+        var built = EddnMessageSanitizer.tryBuildJournal(
+            raw,
+            context(statusBody: "Test A 1", trackedBody: "Test A 1", trackedBodyId: 4, status: status),
+            out var prepared,
+            out var reason);
+
+        Assert.Equal(expectedBuilt, built);
+        if (!expectedBuilt) return;
+
+        Assert.Equal("https://eddn.edcd.io/schemas/scanorganic/1", prepared!.schemaRef);
+        Assert.Equal(4, prepared.message.Value<int>("BodyID"));
+        Assert.Null(prepared.message["Body"]);
+        Assert.Null(prepared.message["Genus_Localised"]);
+        Assert.Equal("Test A", prepared.message.Value<string>("StarSystem"));
+        Assert.Equal("Test A 1", prepared.message.Value<string>("BodyName"));
+        if (matchingStatusTimestamp)
+        {
+            Assert.Equal(12.5, prepared.message.Value<double>("Latitude"));
+            Assert.Equal(-43.25, prepared.message.Value<double>("Longitude"));
+        }
+        else
+        {
+            Assert.Null(prepared.message["Latitude"]);
+            Assert.Null(prepared.message["Longitude"]);
+        }
+    }
+
+    [Fact]
+    public void ScanOrganicOmitsOutOfRangeOrNonFiniteSurfaceCoordinates()
+    {
+        var raw = JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:02Z","event":"ScanOrganic","ScanType":"Log","Genus":"$Genus_Name;","Species":"$Species_Name;","SystemAddress":123,"Body":4}
+            """);
+        var badStatus = new EddnStatusSnapshot(
+            DateTimeOffset.Parse("2026-11-10T12:00:02Z"),
+            "Test A 1",
+            hasLatLong: true,
+            latitude: 95.0,
+            longitude: double.NaN);
+
+        var built = EddnMessageSanitizer.tryBuildJournal(
+            raw,
+            context(statusBody: "Test A 1", trackedBody: "Test A 1", trackedBodyId: 4, status: badStatus),
+            out var prepared,
+            out var reason);
+
+        Assert.True(built, reason);
+        Assert.Null(prepared!.message["Latitude"]);
+        Assert.Null(prepared.message["Longitude"]);
+    }
+
+    [Theory]
+    [InlineData(127000000L)]
+    [InlineData(127500123L)]
+    [InlineData(127999999L)]
+    public void TemporaryOperationsStationsAreExcludedFromJournalAndCompanionUploads(long marketId)
+    {
+        var docked = JObject.Parse(
+            $$"""
+            {"timestamp":"2026-11-10T12:00:00Z","event":"Docked","StarSystem":"Test A","SystemAddress":123,"MarketID":{{marketId}},"StationName":"$Operations_Runner_Name;"}
+            """);
+        Assert.False(EddnMessageSanitizer.tryBuildJournal(docked, context(), out _, out var journalReason));
+        Assert.Contains("temporary Operations", journalReason);
+
+        var market = JObject.Parse(
+            $$"""
+            {"timestamp":"2026-11-10T12:00:00Z","event":"Market","MarketID":{{marketId}},"StationName":"$Operations_Runner_Name;","StarSystem":"Test A","Items":[]}
+            """);
+        Assert.False(EddnMessageSanitizer.tryBuildCompanion(market, context(), out _, out var companionReason));
+        Assert.Contains("temporary Operations", companionReason);
     }
 
     public static TheoryData<string> GenericEvents => new()
@@ -300,22 +413,44 @@ public sealed class EddnMessageBuilderTests
     }
 
     [Fact]
-    public void OutfittingAndShipyardFilesFilterAndDeduplicatePublicNames()
+    public void OutfittingUsesV3WhenCompleteDetailsExistAndFallsBackToV2Otherwise()
     {
-        var outfitting = JObject.Parse(
+        var detailed = JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:00Z","event":"Outfitting","MarketID":42,"StationName":"Test Port","StarSystem":"Test A","Horizons":true,"Items":[{"id":128049382,"Name":"int_fighterbay_size5_class1","BuyPrice":12345},{"id":128049382,"Name":"INT_FIGHTERBAY_SIZE5_CLASS1","BuyPrice":12345},{"id":128049400,"Name":"hpt_beamlaser_fixed_small","BuyPrice":5000,"BuyMercCoinsPrice":10},{"id":999,"Name":"int_planetapproachsuite","BuyPrice":500}]}
+            """);
+        Assert.True(EddnMessageSanitizer.tryBuildCompanion(
+            detailed,
+            context(),
+            out var v3,
+            out var reason), reason);
+        Assert.Equal("https://eddn.edcd.io/schemas/outfitting/3", v3!.schemaRef);
+        var v3Modules = Assert.IsType<JArray>(v3.message["modules"]);
+        Assert.Equal(2, v3Modules.Count);
+        Assert.Equal("Hpt_beamlaser_fixed_small", v3Modules[0]!["Name"]!.Value<string>());
+        Assert.Equal(10L, v3Modules[0]!["BuyMercCoinsPrice"]!.Value<long>());
+        Assert.Equal("Int_fighterbay_size5_class1", v3Modules[1]!["Name"]!.Value<string>());
+        Assert.Equal(0L, v3Modules[1]!["BuyMercCoinsPrice"]!.Value<long>());
+
+        var legacy = JObject.Parse(
             """
             {"timestamp":"2026-07-28T12:00:00Z","event":"Outfitting","MarketID":42,"StationName":"Test Port","StarSystem":"Test A","Horizons":true,"Items":[{"Name":"int_fighterbay_size5_class1"},{"Name":"INT_FIGHTERBAY_SIZE5_CLASS1"},{"Name":"hpt_beamlaser_fixed_small"},{"Name":"int_planetapproachsuite"},{"Name":"cockpit_livery"},{"Name":"Int_DroneControl_Collection_Size1_Class1","SKU":"ODYSSEY"}]}
             """);
         Assert.True(EddnMessageSanitizer.tryBuildCompanion(
-            outfitting,
+            legacy,
             context(),
-            out var modules,
-            out var reason), reason);
+            out var v2,
+            out reason), reason);
+        Assert.Equal("https://eddn.edcd.io/schemas/outfitting/2", v2!.schemaRef);
         Assert.Equal(
             ["Hpt_beamlaser_fixed_small", "Int_fighterbay_size5_class1"],
-            modules!.message["modules"]!.Values<string>());
-        Assert.True(modules.message.Value<bool>("horizons"));
+            v2.message["modules"]!.Values<string>());
+        Assert.True(v2.message.Value<bool>("horizons"));
+    }
 
+    [Fact]
+    public void ShipyardFiltersAndDeduplicatesPublicShipTypes()
+    {
         var shipyard = JObject.Parse(
             """
             {"timestamp":"2026-07-28T12:00:00Z","event":"Shipyard","MarketID":42,"StationName":"Test Port","StarSystem":"Test A","Horizons":true,"AllowCobraMkIV":false,"PriceList":[{"ShipType":"Krait_MkII"},{"ShipType":"krait_mkii"},{"ShipType":"adder"}]}
@@ -324,8 +459,9 @@ public sealed class EddnMessageBuilderTests
             shipyard,
             context(),
             out var ships,
-            out reason), reason);
-        Assert.Equal(["Krait_MkII", "adder"], ships!.message["ships"]!.Values<string>());
+            out var reason), reason);
+        Assert.Equal("https://eddn.edcd.io/schemas/shipyard/2", ships!.schemaRef);
+        Assert.Equal(["Krait_MkII", "adder"], ships.message["ships"]!.Values<string>());
         Assert.False(ships.message.Value<bool>("allowCobraMkIV"));
     }
 
@@ -408,7 +544,8 @@ public sealed class EddnMessageBuilderTests
     private static EddnMessageContext context(
         string? statusBody = null,
         string? trackedBody = null,
-        int? trackedBodyId = null)
+        int? trackedBodyId = null,
+        EddnStatusSnapshot? status = null)
     {
         return new EddnMessageContext(
             location(),
@@ -417,7 +554,8 @@ public sealed class EddnMessageBuilderTests
             statusBody,
             trackedBody,
             trackedBodyId,
-            trackedBodyId.HasValue ? "Planet" : null);
+            trackedBodyId.HasValue ? "Planet" : null,
+            status);
     }
 
     private static EddnLocationContext location()

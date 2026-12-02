@@ -18,6 +18,7 @@ namespace SrvSurvey
         public string? firstTab;
         private readonly Dictionary<string, FieldInfo> map = new();
         private Color colorScreenshotBanner = Game.settings.screenshotBannerColor;
+        private bool eddnUploadEnabled = Game.settings.eddnUploadEnabled;
         private Dictionary<KeyAction, string>? nextKeyActions;
 
         private int codexImageCount;
@@ -426,7 +427,30 @@ namespace SrvSurvey
                 theme.saveUpdates();
             }
 
-            Game.settings.Save();
+            var previousEddnEnabled = Game.settings.eddnUploadEnabled;
+            var eddnChanged = this.eddnUploadEnabled != previousEddnEnabled;
+            Game.settings.eddnUploadEnabled = this.eddnUploadEnabled;
+
+            if (eddnChanged)
+            {
+                try
+                {
+                    Game.settings.SaveStrict();
+                }
+                catch (Exception ex)
+                {
+                    Game.settings.eddnUploadEnabled = previousEddnEnabled;
+                    Game.log($"Failed to save EDDN sharing setting: {ex}");
+                    FormErrorSubmit.Show(ex);
+                    return;
+                }
+
+                Game.eddn.setEnabled(this.eddnUploadEnabled);
+            }
+            else
+            {
+                Game.settings.Save();
+            }
 
             this.DialogResult = DialogResult.OK;
 
@@ -962,8 +986,12 @@ namespace SrvSurvey
 
         private void btnConfigureEddn_Click(object sender, EventArgs e)
         {
-            var child = new FormEddnIntegration(Game.eddn);
-            child.ShowDialog(this);
+            using var child = new FormEddnIntegration(
+                this.eddnUploadEnabled,
+                Game.settings.eddnUploadEnabled,
+                Game.eddn.pendingCount);
+            if (child.ShowDialog(this) == DialogResult.OK)
+                this.eddnUploadEnabled = child.eddnUploadEnabled;
         }
 
         private void btnSetApiKeyInara_Click(object sender, EventArgs e)

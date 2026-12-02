@@ -1,22 +1,32 @@
 using SrvSurvey.game;
+using System.Threading.Channels;
 
 namespace SrvSurvey.net
 {
     /// <summary>
     /// Application-lifetime EDDN delivery service. Commander and journal state
     /// belong to <see cref="EddnSessionPublisher"/>, while this service owns the
-    /// one durable outbox and its network safety checks.
+    /// durable outbox, its background persistence writer, and runtime safety checks.
     /// </summary>
     internal sealed class EDDN : IEddnSessionSink, IDisposable
     {
-        private readonly object sync = new();
+        private const int maximumStagedWrites = 4096;
+        private static readonly TimeSpan disposeDrainTimeout = TimeSpan.FromSeconds(5);
+
+        private readonly Lock sync = new();
         private readonly EddnTransport transport;
         private readonly EddnOutbox outbox;
+        private readonly Func<bool> hasMultipleEliteProcesses;
+        private readonly Action<string> log;
+        private readonly Channel<OutboxCommand> commands;
+        private readonly Task writerTask;
+        private bool sharingEnabled;
         private bool publishingSuspended;
         private bool processDetectionWarningReported;
-        private bool consentReadWarningReported;
         private bool disposed;
         private long ingestionGeneration;
+        private long consentGeneration;
+        private int stagedWriteCount;
 
         internal EDDN()
         {
@@ -24,78 +34,94 @@ namespace SrvSurvey.net
             outbox = new EddnOutbox(
                 Path.Combine(Program.dataFolder, "eddn-outbox-v1.json"),
                 transport,
-                Game.log,
                 runtimeUploadAllowed: isRuntimeUploadAllowed);
-            outbox.setEnabled(
-                Game.settings.eddnUploadEnabled,
-                discardPendingWhenDisabled: !Game.settings.eddnUploadEnabled);
+            hasMultipleEliteProcesses = Elite.refreshManyGameProcs;
+            log = message => Game.log(message);
+            sharingEnabled = Game.settings.eddnUploadEnabled;
+            commands = createCommandChannel();
+            writerTask = Task.Run(runOutboxWriterAsync);
+            commands.Writer.TryWrite(new SetEnabledCommand(sharingEnabled));
         }
 
-        internal int pendingCount => outbox.pendingCount;
+        internal EDDN(
+            EddnTransport transport,
+            EddnOutbox outbox,
+            bool initialEnabled,
+            Func<bool>? hasMultipleEliteProcesses = null,
+            Action<string>? log = null)
+        {
+            ArgumentNullException.ThrowIfNull(transport);
+            ArgumentNullException.ThrowIfNull(outbox);
+            this.transport = transport;
+            this.outbox = outbox;
+            this.hasMultipleEliteProcesses = hasMultipleEliteProcesses ?? (() => false);
+            this.log = log ?? (message => Game.log(message));
+            sharingEnabled = initialEnabled;
+            commands = createCommandChannel();
+            writerTask = Task.Run(runOutboxWriterAsync);
+            commands.Writer.TryWrite(new SetEnabledCommand(sharingEnabled));
+        }
+
+        internal int pendingCount => outbox.pendingCount + Math.Max(0, Volatile.Read(ref stagedWriteCount));
 
         internal void setEnabled(bool enabled)
         {
             lock (sync)
             {
                 if (disposed) return;
-                if (!enabled || enabled != Game.settings.eddnUploadEnabled)
+                if (!enabled || sharingEnabled != enabled)
+                {
                     ingestionGeneration++;
-            }
+                    consentGeneration++;
+                }
 
-            var runtimePublishingAllowed = enabled;
-            if (enabled)
-            {
-                refreshRuntimeSafety();
-                lock (sync)
-                    runtimePublishingAllowed = !disposed
-                        && !publishingSuspended
-                        && Game.settings.eddnUploadEnabled;
+                sharingEnabled = enabled;
+                commands.Writer.TryWrite(new SetEnabledCommand(enabled));
             }
-
-            outbox.setEnabled(
-                enabled,
-                discardPendingWhenDisabled: !enabled);
-            if (enabled)
-                outbox.setSuspended(!runtimePublishingAllowed);
         }
 
-        internal void refreshRuntimeSafety(bool? hasMultipleEliteProcesses = null)
+        internal void refreshRuntimeSafety()
         {
             lock (sync)
             {
-                if (disposed || !Game.settings.eddnUploadEnabled) return;
+                if (disposed || !sharingEnabled) return;
             }
 
-            if (!EddnConsentFile.tryRead(
-                Path.Combine(Program.dataFolder, "settings.json"),
-                out var persistedEnabled,
-                out var consentError))
+            try
             {
-                bool shouldLog;
-                lock (sync)
-                {
-                    shouldLog = !consentReadWarningReported;
-                    consentReadWarningReported = true;
-                }
-
-                var changed = setSuspended(
-                    true,
-                    "EDDN sharing is paused because current consent could not be read; pending uploads were preserved.");
-                if (shouldLog && !changed)
-                    Game.log($"EDDN sharing is paused because current consent could not be read: {consentError}");
-                return;
+                refreshGameProcessSafety(hasMultipleEliteProcesses());
             }
-
-            lock (sync) consentReadWarningReported = false;
-            if (!persistedEnabled)
+            catch (Exception ex)
             {
-                Game.settings.eddnUploadEnabled = false;
-                setEnabled(false);
-                Game.log("EDDN sharing was disabled by another SrvSurvey instance; pending uploads were discarded.");
-                return;
+                onProcessCheckFailed(ex);
+            }
+        }
+
+        internal void refreshRuntimeSafety(bool hasMultipleEliteProcesses)
+        {
+            lock (sync)
+            {
+                if (disposed || !sharingEnabled) return;
             }
 
             refreshGameProcessSafety(hasMultipleEliteProcesses);
+        }
+
+        internal void onProcessCheckFailed(Exception? ex = null)
+        {
+            bool shouldLog;
+            lock (sync)
+            {
+                if (disposed || !sharingEnabled) return;
+                shouldLog = !processDetectionWarningReported;
+                processDetectionWarningReported = true;
+            }
+
+            var changed = setSuspended(
+                true,
+                "EDDN sharing is paused because running Elite instances could not be checked; pending uploads were preserved.");
+            if (shouldLog && !changed && ex != null)
+                writeLog($"EDDN sharing is paused because running Elite instances could not be checked: {ex.Message}");
         }
 
         internal bool setSuspended(bool suspended, string? pauseMessage = null)
@@ -105,14 +131,32 @@ namespace SrvSurvey.net
                 if (disposed || publishingSuspended == suspended) return false;
                 publishingSuspended = suspended;
                 ingestionGeneration++;
+                commands.Writer.TryWrite(new SetSuspendedCommand(suspended));
             }
 
-            outbox.setSuspended(suspended);
-            Game.log(suspended
+            writeLog(suspended
                 ? pauseMessage
                     ?? "EDDN sharing is paused while multiple Elite instances are active; pending uploads were preserved."
-                : "EDDN sharing resumed after runtime attribution and consent checks passed.");
+                : "EDDN sharing resumed after runtime attribution checks passed.");
             return true;
+        }
+
+        internal Task flushWritesAsync()
+        {
+            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (sync)
+            {
+                if (disposed)
+                {
+                    tcs.TrySetResult();
+                    return tcs.Task;
+                }
+
+                if (!commands.Writer.TryWrite(new FlushCommand(tcs)))
+                    tcs.TrySetResult();
+            }
+
+            return tcs.Task;
         }
 
         bool IEddnSessionSink.tryBeginIngestion(out long generation)
@@ -120,91 +164,180 @@ namespace SrvSurvey.net
             lock (sync)
             {
                 generation = ingestionGeneration;
+                return !disposed && !publishingSuspended && sharingEnabled;
+            }
+        }
+
+        bool IEddnSessionSink.isGenerationCurrent(long generation)
+        {
+            lock (sync)
+            {
                 return !disposed
                     && !publishingSuspended
-                    && Game.settings.eddnUploadEnabled;
+                    && sharingEnabled
+                    && ingestionGeneration == generation;
             }
         }
 
         bool IEddnSessionSink.tryEnqueue(
             EddnPreparedMessage prepared,
             UploadPayloadHeader header,
-            long expectedGeneration)
+            long expectedGeneration,
+            Action? onRejected)
         {
             ArgumentNullException.ThrowIfNull(prepared);
             ArgumentNullException.ThrowIfNull(header);
+
+            long acceptedConsentGeneration;
+            var queued = EddnTransport.prepare(
+                prepared.message,
+                prepared.schemaRef,
+                header);
 
             lock (sync)
             {
                 if (disposed
                     || publishingSuspended
-                    || !Game.settings.eddnUploadEnabled
-                    || ingestionGeneration != expectedGeneration)
+                    || !sharingEnabled
+                    || ingestionGeneration != expectedGeneration
+                    || Volatile.Read(ref stagedWriteCount) >= maximumStagedWrites)
                 {
                     return false;
                 }
-            }
 
-            var queued = transport.prepare(
-                prepared.message,
-                prepared.schemaRef,
-                header);
-            return outbox.enqueue(queued);
-        }
-
-        private void refreshGameProcessSafety(bool? hasMultipleEliteProcesses)
-        {
-            try
-            {
-                var suspended = hasMultipleEliteProcesses ?? Elite.refreshManyGameProcs();
-                lock (sync) processDetectionWarningReported = false;
-                setSuspended(suspended);
-            }
-            catch (Exception ex)
-            {
-                bool shouldLog;
-                lock (sync)
+                acceptedConsentGeneration = consentGeneration;
+                Interlocked.Increment(ref stagedWriteCount);
+                if (!commands.Writer.TryWrite(new PersistCommand(
+                    queued,
+                    acceptedConsentGeneration,
+                    prepared.eventName,
+                    onRejected)))
                 {
-                    shouldLog = !processDetectionWarningReported;
-                    processDetectionWarningReported = true;
+                    Interlocked.Decrement(ref stagedWriteCount);
+                    return false;
                 }
 
-                var changed = setSuspended(
-                    true,
-                    "EDDN sharing is paused because running Elite instances could not be checked; pending uploads were preserved.");
-                if (shouldLog && !changed)
-                    Game.log($"EDDN sharing is paused because running Elite instances could not be checked: {ex.Message}");
+                return true;
             }
+        }
+
+        private void refreshGameProcessSafety(bool hasMultipleEliteProcesses)
+        {
+            lock (sync) processDetectionWarningReported = false;
+            setSuspended(hasMultipleEliteProcesses);
         }
 
         private bool isRuntimeUploadAllowed()
         {
             lock (sync)
             {
-                if (disposed
-                    || publishingSuspended
-                    || !Game.settings.eddnUploadEnabled)
-                {
+                if (disposed || publishingSuspended || !sharingEnabled)
                     return false;
-                }
-            }
-
-            if (!EddnConsentFile.tryRead(
-                Path.Combine(Program.dataFolder, "settings.json"),
-                out var persistedEnabled,
-                out _)
-                || !persistedEnabled)
-            {
-                return false;
             }
 
             try
             {
-                return !Elite.refreshManyGameProcs();
+                return !hasMultipleEliteProcesses();
             }
             catch
             {
                 return false;
+            }
+        }
+
+        private async Task runOutboxWriterAsync()
+        {
+            await foreach (var command in commands.Reader.ReadAllAsync().ConfigureAwait(false))
+            {
+                try
+                {
+                    switch (command)
+                    {
+                        case PersistCommand persist:
+                            handlePersist(persist);
+                            break;
+
+                        case SetEnabledCommand setEnabledCmd:
+                            handleSetEnabled(setEnabledCmd.enabled);
+                            break;
+
+                        case SetSuspendedCommand setSuspendedCmd:
+                            outbox.setSuspended(setSuspendedCmd.suspended);
+                            break;
+
+                        case FlushCommand flush:
+                            flush.completion.TrySetResult();
+                            break;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    if (command is FlushCommand flush)
+                        flush.completion.TrySetResult();
+                    writeLog($"EDDN background queue command failed: {ex.Message}");
+                }
+            }
+        }
+
+        private void handlePersist(PersistCommand persist)
+        {
+            var persisted = false;
+            try
+            {
+                bool consentCurrent;
+                lock (sync)
+                {
+                    consentCurrent = sharingEnabled
+                        && consentGeneration == persist.expectedConsentGeneration;
+                }
+
+                if (consentCurrent)
+                    persisted = outbox.enqueue(persist.message, allowWhileSuspended: true);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref stagedWriteCount);
+            }
+
+            if (!persisted)
+            {
+                persist.onRejected?.Invoke();
+                bool consentStillCurrent;
+                lock (sync)
+                {
+                    consentStillCurrent = !disposed
+                        && sharingEnabled
+                        && consentGeneration == persist.expectedConsentGeneration;
+                }
+
+                if (consentStillCurrent)
+                    writeLog($"EDDN could not persist {persist.eventName} for upload.");
+            }
+        }
+
+        private void handleSetEnabled(bool enabled)
+        {
+            if (enabled)
+            {
+                lock (sync)
+                {
+                    if (disposed || !sharingEnabled) return;
+                }
+
+                refreshRuntimeSafety();
+                bool isSuspended;
+                lock (sync)
+                {
+                    if (disposed || !sharingEnabled) return;
+                    isSuspended = publishingSuspended;
+                }
+
+                outbox.setSuspended(isSuspended);
+                outbox.setEnabled(true, discardPendingWhenDisabled: false);
+            }
+            else
+            {
+                outbox.setEnabled(false, discardPendingWhenDisabled: true);
             }
         }
 
@@ -215,11 +348,56 @@ namespace SrvSurvey.net
                 if (disposed) return;
                 disposed = true;
                 ingestionGeneration++;
+                commands.Writer.TryComplete();
+            }
+
+            try
+            {
+                writerTask.Wait(disposeDrainTimeout);
+            }
+            catch
+            {
+                // Shutdown must remain non-throwing.
             }
 
             outbox.Dispose();
             transport.Dispose();
         }
+
+        private void writeLog(string? message)
+        {
+            if (string.IsNullOrWhiteSpace(message)) return;
+            try
+            {
+                log(message);
+            }
+            catch
+            {
+                // Diagnostics must never interrupt EDDN delivery.
+            }
+        }
+
+        private static Channel<OutboxCommand> createCommandChannel() =>
+            Channel.CreateUnbounded<OutboxCommand>(new UnboundedChannelOptions
+            {
+                SingleReader = true,
+                SingleWriter = false,
+                AllowSynchronousContinuations = false,
+            });
+
+        private abstract record OutboxCommand;
+
+        private sealed record PersistCommand(
+            EddnQueuedMessage message,
+            long expectedConsentGeneration,
+            string eventName,
+            Action? onRejected) : OutboxCommand;
+
+        private sealed record SetEnabledCommand(bool enabled) : OutboxCommand;
+
+        private sealed record SetSuspendedCommand(bool suspended) : OutboxCommand;
+
+        private sealed record FlushCommand(TaskCompletionSource completion) : OutboxCommand;
     }
 
     /// <summary>Small boundary consumed by a single Game-owned EDDN session.</summary>
@@ -227,9 +405,12 @@ namespace SrvSurvey.net
     {
         bool tryBeginIngestion(out long generation);
 
+        bool isGenerationCurrent(long generation);
+
         bool tryEnqueue(
             EddnPreparedMessage prepared,
             UploadPayloadHeader header,
-            long expectedGeneration);
+            long expectedGeneration,
+            Action? onRejected = null);
     }
 }

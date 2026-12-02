@@ -1,5 +1,6 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using SrvSurvey.game;
 
 namespace SrvSurvey.net
 {
@@ -15,6 +16,7 @@ namespace SrvSurvey.net
         private static readonly HashSet<string> journalEvents = new(StringComparer.Ordinal)
         {
             "CodexEntry",
+            "ScanOrganic",
             "ApproachSettlement",
             "DockingGranted",
             "DockingDenied",
@@ -31,27 +33,42 @@ namespace SrvSurvey.net
             "SAASignalsFound",
         };
 
-        private readonly object sync = new();
-        private readonly object enqueueSync = new();
+        private readonly Lock sync = new();
+        private readonly Lock enqueueSync = new();
+        private readonly Lock companionSync = new();
         private readonly IEddnSessionSink sink;
         private readonly UploadPayloadHeader header;
         private readonly string journalFolder;
         private readonly Action<string> log;
         private readonly Func<string, JObject, CancellationToken, Task<EddnCompanionReadResult>> companionReader;
         private readonly CancellationTokenSource disposal = new();
+        private CancellationTokenSource companionActivity = new();
+        private readonly HashSet<Task> companionTasks = [];
         private readonly List<JObject> pendingSignals = [];
         private readonly Dictionary<string, string> stationSignatures = new(StringComparer.Ordinal);
         private EddnSignalBatchContext? pendingSignalContext;
         private EddnLocationContext? location;
+        private DateTimeOffset? systemEnteredAt;
+        private bool? horizons;
+        private bool? odyssey;
+        private string? trackedBodyName;
+        private int? trackedBodyId;
+        private string? trackedBodyType;
         private bool isCrewMember;
-        private bool accepting = true;
-        private bool disposed;
+        private volatile bool accepting = true;
+        private volatile bool disposed;
+        private int disposeStarted;
 
         internal EddnSessionPublisher(
             IEddnSessionSink sink,
             UploadPayloadHeader header,
             string journalFolder,
             EddnLocationContext? initialLocation,
+            bool? initialHorizons = null,
+            bool? initialOdyssey = null,
+            string? initialBodyName = null,
+            int? initialBodyId = null,
+            string? initialBodyType = null,
             Action<string>? log = null,
             Func<string, JObject, CancellationToken, Task<EddnCompanionReadResult>>? companionReader = null)
         {
@@ -65,7 +82,16 @@ namespace SrvSurvey.net
             this.header = header.clone();
             this.journalFolder = journalFolder;
             location = initialLocation;
-            this.log = log ?? (_ => { });
+            horizons = initialHorizons;
+            odyssey = initialOdyssey;
+            if (!string.IsNullOrWhiteSpace(initialBodyName))
+            {
+                trackedBodyName = initialBodyName;
+                trackedBodyId = initialBodyId;
+                trackedBodyType = initialBodyType;
+            }
+
+            this.log = log ?? (message => Game.log(message));
             this.companionReader = companionReader
                 ?? ((folder, journalEvent, cancellationToken) =>
                     EddnCompanionFileReader.read(
@@ -76,10 +102,9 @@ namespace SrvSurvey.net
 
         internal string commander => header.uploaderID;
 
-        internal void onJournalEntry(JObject raw, EddnMessageContext gameContext)
+        internal void onJournalEntry(JObject raw, EddnStatusSnapshot? status = null)
         {
             ArgumentNullException.ThrowIfNull(raw);
-            ArgumentNullException.ThrowIfNull(gameContext);
 
             var eventName = raw.Value<string>("event");
             if (string.IsNullOrWhiteSpace(eventName)) return;
@@ -106,13 +131,39 @@ namespace SrvSurvey.net
                 if (eventName != "FSSSignalDiscovered" && pendingSignals.Count > 0)
                     batch = takeSignalBatchLocked();
 
+                var eventTimestamp = EddnMessageSanitizer.getEventTimestamp(raw);
                 var eventLocation = EddnMessageSanitizer.getLocation(raw);
-                if (eventLocation != null) location = eventLocation;
+                if (eventLocation != null)
+                {
+                    if (location?.systemAddress != eventLocation.systemAddress
+                        || location.systemName != eventLocation.systemName)
+                    {
+                        systemEnteredAt = eventTimestamp;
+                    }
+
+                    location = eventLocation;
+                    clearTrackedBodyLocked();
+                }
+
+                updateBodyContextLocked(raw);
+                updateExpansionFlagsLocked(raw);
 
                 if (eventName == "JoinACrew") isCrewMember = true;
                 if (eventName is "QuitACrew" or "LoadGame") isCrewMember = false;
                 suppressForCrew = isCrewMember;
-                context = gameContext with { location = location };
+
+                var statusBodyName = isStatusBodyCurrentLocked(status, eventTimestamp)
+                    ? status?.bodyName
+                    : null;
+                context = new EddnMessageContext(
+                    location,
+                    horizons,
+                    odyssey,
+                    statusBodyName,
+                    trackedBodyName,
+                    trackedBodyId,
+                    trackedBodyType,
+                    status);
                 sessionToken = disposal.Token;
             }
 
@@ -120,11 +171,12 @@ namespace SrvSurvey.net
 
             if (eventName == "FSSSignalDiscovered")
             {
-                collectSignal(raw, gameContext, suppressForCrew);
+                collectSignal(raw, context, suppressForCrew);
                 return;
             }
 
             if (suppressForCrew) return;
+            if (eventName == "ScanOrganic" && raw.Value<string>("ScanType") == "Analyse") return;
             if (!journalEvents.Contains(eventName)
                 && !EddnMessageSanitizer.isCompanionEvent(eventName))
             {
@@ -135,11 +187,7 @@ namespace SrvSurvey.net
 
             if (EddnMessageSanitizer.isCompanionEvent(eventName))
             {
-                processCompanionFile(
-                    new JObject(raw),
-                    context,
-                    generation,
-                    sessionToken).justDoIt();
+                startCompanionRead(new JObject(raw), context, generation);
                 return;
             }
 
@@ -149,18 +197,76 @@ namespace SrvSurvey.net
                 out var prepared,
                 out var reason))
             {
-                if (!tryEnqueue(prepared!, generation, sessionToken))
-                    log($"EDDN could not queue {prepared!.eventName} for upload.");
+                if (!tryEnqueue(prepared!, generation, sessionToken)
+                    && sink.isGenerationCurrent(generation))
+                {
+                    writeLog($"EDDN could not queue {prepared!.eventName} for upload.");
+                }
             }
             else
             {
-                log($"EDDN skipped {eventName}: {reason}");
+                writeLog($"EDDN skipped {eventName}: {reason}");
             }
+        }
+
+        internal void cancelPendingReads()
+        {
+            CancellationTokenSource? previous;
+            lock (companionSync)
+            {
+                if (disposed) return;
+                previous = companionActivity;
+                companionActivity = new CancellationTokenSource();
+            }
+
+            cancelAndDispose(previous);
+        }
+
+        internal Task waitForCompanionReadsAsync()
+        {
+            Task[] active;
+            lock (companionSync)
+                active = companionTasks.ToArray();
+            return active.Length == 0 ? Task.CompletedTask : Task.WhenAll(active);
+        }
+
+        private void startCompanionRead(
+            JObject journalEvent,
+            EddnMessageContext context,
+            long generation)
+        {
+            CancellationTokenSource? linked;
+            lock (companionSync)
+            {
+                if (disposed || !accepting) return;
+                linked = CancellationTokenSource.CreateLinkedTokenSource(
+                    disposal.Token,
+                    companionActivity.Token);
+                var task = processCompanionFile(journalEvent, context, generation, linked);
+                if (!task.IsCompleted)
+                {
+                    companionTasks.Add(task);
+                    _ = task.ContinueWith(
+                        completed => completeCompanionTask(completed),
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default);
+                }
+            }
+        }
+
+        private void completeCompanionTask(Task completed)
+        {
+            lock (companionSync)
+                companionTasks.Remove(completed);
+
+            if (completed.IsFaulted)
+                writeLog($"EDDN companion task failed: {completed.Exception?.GetBaseException().Message}");
         }
 
         private void collectSignal(
             JObject raw,
-            EddnMessageContext gameContext,
+            EddnMessageContext context,
             bool suppressForCrew)
         {
             if (suppressForCrew || !sink.tryBeginIngestion(out var generation))
@@ -172,19 +278,13 @@ namespace SrvSurvey.net
             lock (sync)
             {
                 if (disposed || !accepting) return;
-                pendingSignalContext ??= new EddnSignalBatchContext(
-                    location,
-                    gameContext.horizons,
-                    gameContext.odyssey,
-                    generation);
-
-                if (pendingSignalContext.generation != generation)
+                if (pendingSignalContext == null || pendingSignalContext.generation != generation)
                 {
                     pendingSignals.Clear();
                     pendingSignalContext = new EddnSignalBatchContext(
                         location,
-                        gameContext.horizons,
-                        gameContext.odyssey,
+                        context.horizons,
+                        context.odyssey,
                         generation);
                 }
 
@@ -194,7 +294,8 @@ namespace SrvSurvey.net
 
         private void publishSignalBatch(
             SignalBatch batch,
-            CancellationToken cancellationToken)
+            CancellationToken cancellationToken,
+            bool allowDisposedBatch = false)
         {
             if (!EddnMessageSanitizer.tryBuildSignalBatch(
                 batch.signals,
@@ -205,24 +306,29 @@ namespace SrvSurvey.net
                 out var reason))
             {
                 if (reason != "no public signals remained after filtering")
-                    log($"EDDN skipped FSSSignalDiscovered batch: {reason}");
+                    writeLog($"EDDN skipped FSSSignalDiscovered batch: {reason}");
                 return;
             }
 
             if (!tryEnqueue(
                 prepared!,
                 batch.context.generation,
-                cancellationToken))
-                log("EDDN could not queue FSSSignalDiscovered for upload.");
+                cancellationToken,
+                allowDisposedBatch: allowDisposedBatch)
+                && sink.isGenerationCurrent(batch.context.generation))
+            {
+                writeLog("EDDN could not queue FSSSignalDiscovered for upload.");
+            }
         }
 
         private async Task processCompanionFile(
             JObject journalEvent,
             EddnMessageContext context,
             long generation,
-            CancellationToken cancellationToken)
+            CancellationTokenSource linked)
         {
             var eventName = journalEvent.Value<string>("event") ?? "companion file";
+            var cancellationToken = linked.Token;
             try
             {
                 var read = await companionReader(
@@ -232,7 +338,7 @@ namespace SrvSurvey.net
                 if (!read.isSuccess)
                 {
                     if (!cancellationToken.IsCancellationRequested)
-                        log($"EDDN skipped {eventName}: {read.error}");
+                        writeLog($"EDDN skipped {eventName}: {read.error}");
                     return;
                 }
 
@@ -243,7 +349,7 @@ namespace SrvSurvey.net
                     out var prepared,
                     out var reason))
                 {
-                    log($"EDDN skipped {eventName}: {reason}");
+                    writeLog($"EDDN skipped {eventName}: {reason}");
                     return;
                 }
 
@@ -253,19 +359,93 @@ namespace SrvSurvey.net
                 var queued = tryEnqueue(
                     prepared!,
                     generation,
-                    cancellationToken);
+                    cancellationToken,
+                    onRejected: signature is { } reserved
+                        ? () => releaseSignature(reserved)
+                        : null);
                 if (!queued && signature != null) releaseSignature(signature.Value);
-                if (!queued) log($"EDDN could not queue {eventName} for upload.");
+                if (!queued && !cancellationToken.IsCancellationRequested && sink.isGenerationCurrent(generation))
+                    writeLog($"EDDN could not queue {eventName} for upload.");
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                // The owning Game ended; stale companion data must not cross sessions.
+                // The owning Game ended or paused; stale companion data must not cross sessions.
             }
-            catch (Exception ex)
+            catch (Exception ex) when (
+                ex is IOException
+                    or JsonException
+                    or UnauthorizedAccessException
+                    or InvalidDataException)
             {
                 if (!cancellationToken.IsCancellationRequested)
-                    log($"EDDN skipped {eventName}: {ex.Message}");
+                    writeLog($"EDDN skipped {eventName}: {ex.Message}");
             }
+            finally
+            {
+                linked.Dispose();
+            }
+        }
+
+        private void updateExpansionFlagsLocked(JObject raw)
+        {
+            var eventName = raw.Value<string>("event");
+            if (eventName == "Fileheader")
+            {
+                horizons = null;
+                odyssey = null;
+                return;
+            }
+
+            if (eventName != "LoadGame") return;
+
+            horizons = raw.Value<bool?>("Horizons");
+            odyssey = raw.Value<bool?>("Odyssey");
+        }
+
+        private void updateBodyContextLocked(JObject raw)
+        {
+            var eventName = raw.Value<string>("event");
+            if (eventName is "FSDJump" or "CarrierJump" or "StartJump" or "LeaveBody")
+            {
+                clearTrackedBodyLocked();
+                return;
+            }
+
+            if (eventName is "ApproachBody" or "SupercruiseExit" or "Location")
+            {
+                var bodyName = raw.Value<string>("BodyName") ?? raw.Value<string>("Body");
+                var bodyId = raw.Value<int?>("BodyID");
+                if (!string.IsNullOrWhiteSpace(bodyName) && bodyId is >= 0)
+                {
+                    trackedBodyName = bodyName;
+                    trackedBodyId = bodyId;
+                    trackedBodyType = raw.Value<string>("BodyType") ?? "Planet";
+                }
+            }
+        }
+
+        private void clearTrackedBodyLocked()
+        {
+            trackedBodyName = null;
+            trackedBodyId = null;
+            trackedBodyType = null;
+        }
+
+        private bool isStatusBodyCurrentLocked(
+            EddnStatusSnapshot? status,
+            DateTimeOffset? eventTimestamp)
+        {
+            if (status == null || string.IsNullOrWhiteSpace(status.bodyName)) return false;
+
+            if (!string.IsNullOrWhiteSpace(trackedBodyName)
+                && string.Equals(trackedBodyName, status.bodyName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            return eventTimestamp.HasValue
+                && status.timestamp == eventTimestamp
+                && (!systemEnteredAt.HasValue || status.timestamp > systemEnteredAt);
         }
 
         private static (string key, string value)? getCompanionSignature(
@@ -307,7 +487,8 @@ namespace SrvSurvey.net
             EddnPreparedMessage prepared,
             long generation,
             CancellationToken cancellationToken,
-            bool allowDisposedBatch = false)
+            bool allowDisposedBatch = false,
+            Action? onRejected = null)
         {
             lock (enqueueSync)
             {
@@ -319,7 +500,7 @@ namespace SrvSurvey.net
                         return false;
                 }
 
-                return sink.tryEnqueue(prepared, header, generation);
+                return sink.tryEnqueue(prepared, header, generation, onRejected);
             }
         }
 
@@ -345,6 +526,7 @@ namespace SrvSurvey.net
 
         private void stopForCommanderChange(string eventCommander)
         {
+            CancellationTokenSource? previousActivity = null;
             lock (enqueueSync)
             {
                 lock (sync)
@@ -356,49 +538,104 @@ namespace SrvSurvey.net
                     stationSignatures.Clear();
                 }
 
-                disposal.Cancel();
+                lock (companionSync)
+                {
+                    previousActivity = companionActivity;
+                    companionActivity = new CancellationTokenSource();
+                }
             }
 
-            log(
+            try
+            {
+                disposal.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Dispose won the race while stopping for a commander change.
+            }
+            cancelAndDispose(previousActivity);
+
+            writeLog(
                 $"EDDN stopped session '{header.uploaderID}' after LoadGame identified Commander '{eventCommander}'; "
                 + "a new Game session must capture the new Commander before uploads resume.");
         }
 
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref disposeStarted, 1) != 0) return;
+
             SignalBatch? batch;
+            CancellationTokenSource activityToCancel;
             lock (enqueueSync)
             {
                 lock (sync)
                 {
-                    if (disposed) return;
                     disposed = true;
                     accepting = false;
                     batch = takeSignalBatchLocked();
                     stationSignatures.Clear();
                 }
 
-                disposal.Cancel();
-            }
-
-            if (batch != null)
-            {
-                if (EddnMessageSanitizer.tryBuildSignalBatch(
-                    batch.signals,
-                    batch.context.location,
-                    batch.context.isHorizons,
-                    batch.context.isOdyssey,
-                    out var prepared,
-                    out _))
+                lock (companionSync)
                 {
-                    tryEnqueue(
-                        prepared!,
-                        batch.context.generation,
-                        CancellationToken.None,
-                        allowDisposedBatch: true);
+                    activityToCancel = companionActivity;
                 }
             }
-            disposal.Dispose();
+
+            disposal.Cancel();
+            activityToCancel.Cancel();
+
+            if (batch != null)
+                publishSignalBatch(batch, CancellationToken.None, allowDisposedBatch: true);
+
+            // Wait briefly only if companion tasks already settled; never block the UI thread on I/O.
+            Task? activeReads;
+            lock (companionSync)
+                activeReads = companionTasks.Count > 0 ? Task.WhenAll(companionTasks) : null;
+
+            if (activeReads is { IsCompleted: false })
+            {
+                _ = activeReads.ContinueWith(
+                    _ =>
+                    {
+                        activityToCancel.Dispose();
+                        disposal.Dispose();
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+            else
+            {
+                activityToCancel.Dispose();
+                disposal.Dispose();
+            }
+        }
+
+        private void writeLog(string? message)
+        {
+            if (string.IsNullOrWhiteSpace(message)) return;
+            try
+            {
+                log(message);
+            }
+            catch
+            {
+                // Diagnostics must never interrupt journal handling.
+            }
+        }
+
+        private static void cancelAndDispose(CancellationTokenSource? cancellation)
+        {
+            if (cancellation is null) return;
+            try
+            {
+                cancellation.Cancel();
+            }
+            finally
+            {
+                cancellation.Dispose();
+            }
         }
 
         private sealed record EddnSignalBatchContext(

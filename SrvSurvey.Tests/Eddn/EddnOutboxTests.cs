@@ -1,13 +1,17 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using SrvSurvey.net;
 using System.IO.Compression;
 using System.Net;
 using System.Text;
 using Xunit;
 
-namespace SrvSurvey.net;
+namespace SrvSurvey.Tests.Eddn;
 
 public sealed class EddnOutboxTests
 {
+    private static CancellationToken ct => TestContext.Current.CancellationToken;
+
     [Fact]
     public async Task QueueIsPersistedBeforeSendingAndSurvivesRestart()
     {
@@ -35,10 +39,10 @@ public sealed class EddnOutboxTests
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
             }),
             () => now);
-        Assert.Equal(1, restarted.pendingCount);
         restarted.setEnabled(true, discardPendingWhenDisabled: false);
+        Assert.Equal(1, restarted.pendingCount);
 
-        await restarted.processDue();
+        await restarted.processDue(ct);
 
         Assert.Equal(1, calls);
         Assert.Equal(0, restarted.pendingCount);
@@ -94,6 +98,7 @@ public sealed class EddnOutboxTests
             logs.Add,
             () => now,
             automaticProcessing: false);
+        restarted.setEnabled(true, discardPendingWhenDisabled: false);
 
         Assert.Equal(1, restarted.pendingCount);
         Assert.Single(Directory.GetFiles(storePath(path), "corrupt.json.bad-*"));
@@ -130,12 +135,12 @@ public sealed class EddnOutboxTests
             () => now,
             automaticProcessing: false,
             maximumPendingMessages: 1);
+        queue.setEnabled(true, discardPendingWhenDisabled: false);
 
         Assert.Equal(1, queue.pendingCount);
         Assert.Equal(2, Directory.GetFiles(store, "*.json").Length);
         Assert.Empty(Directory.GetFiles(store, "*.bad-*"));
-        queue.setEnabled(true, discardPendingWhenDisabled: false);
-        await queue.processDue();
+        await queue.processDue(ct);
 
         Assert.Equal(new[] { "Oldest Port", "Newest Port" }, deliveredStations);
         Assert.Equal(0, queue.pendingCount);
@@ -166,10 +171,10 @@ public sealed class EddnOutboxTests
             logs.Add,
             automaticProcessing: false,
             maximumStoreBytes: 1);
+        queue.setEnabled(true, discardPendingWhenDisabled: false);
 
         Assert.Equal(0, queue.pendingCount);
-        queue.setEnabled(true, discardPendingWhenDisabled: false);
-        await queue.processDue();
+        await queue.processDue(ct);
 
         Assert.Equal(0, calls);
         Assert.Single(Directory.GetFiles(store, "*.json"));
@@ -180,32 +185,31 @@ public sealed class EddnOutboxTests
     }
 
     [Fact]
-    public async Task LegacyArrayQueueMigratesToPerMessageTestSchemaStore()
+    public async Task QueuedLegacyTestSchemaIsNormalizedToLiveOnLoadAndUpload()
     {
         using var folder = new TemporaryFolder();
         var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+        var store = storePath(path);
+        Directory.CreateDirectory(store);
         var now = DateTimeOffset.Parse("2026-07-28T12:00:00Z");
-        var legacy = queued(now);
-        await File.WriteAllTextAsync(
-            path,
-            JsonConvert.SerializeObject(new[] { legacy }));
-        Uri? requestedUri = null;
+        var item = queued(now);
+        item.schemaRef = "https://eddn.edcd.io/schemas/dockinggranted/1/test";
+        writeQueued(store, item);
+
+        string? uploadedSchema = null;
         using var queue = outbox(
             path,
-            EddnTransportTests.createTransport(request =>
+            EddnTransportTests.createTransport(async request =>
             {
-                requestedUri = request.RequestUri;
-                return Task.FromResult(new HttpResponseMessage(
-                    HttpStatusCode.ServiceUnavailable));
+                uploadedSchema = await readSchemaRef(request);
+                return new HttpResponseMessage(HttpStatusCode.OK);
             }),
             () => now);
         queue.setEnabled(true, discardPendingWhenDisabled: false);
 
-        await queue.processDue();
+        await queue.processDue(ct);
 
-        Assert.Equal("https://live.example.test/upload/", requestedUri?.ToString());
-        var saved = Assert.Single(loadSaved(path));
-        Assert.EndsWith("/test", saved.schemaRef, StringComparison.Ordinal);
+        Assert.Equal("https://eddn.edcd.io/schemas/dockinggranted/1", uploadedSchema);
     }
 
     [Fact]
@@ -231,7 +235,7 @@ public sealed class EddnOutboxTests
         Assert.True(queue.enqueue(queued(now, "first")));
         Assert.True(queue.enqueue(queued(now.AddSeconds(1), "second")));
 
-        await queue.processDue();
+        await queue.processDue(ct);
 
         Assert.Equal(1, calls);
         Assert.Equal(2, queue.pendingCount);
@@ -242,7 +246,7 @@ public sealed class EddnOutboxTests
         Assert.Equal(0, saved[1].attempts);
         Assert.Contains(logs, line => line.Contains("will retry", StringComparison.Ordinal));
 
-        await queue.processDue();
+        await queue.processDue(ct);
         Assert.Equal(1, calls);
     }
 
@@ -267,19 +271,53 @@ public sealed class EddnOutboxTests
         queue.setEnabled(true, discardPendingWhenDisabled: false);
         Assert.True(queue.enqueue(queued(now, "First Port")));
 
-        await queue.processDue();
+        await queue.processDue(ct);
         Assert.Equal(1, calls);
         Assert.True(queue.enqueue(queued(now, "Second Port")));
 
-        await queue.processDue();
+        await queue.processDue(ct);
         Assert.Equal(2, calls);
         Assert.Equal(1, queue.pendingCount);
 
         now = now.AddMinutes(1);
-        await queue.processDue();
+        await queue.processDue(ct);
 
         Assert.Equal(3, calls);
         Assert.Equal(0, queue.pendingCount);
+    }
+
+    [Fact]
+    public async Task SuccessLogsAreAggregatedAcrossTheFifteenMinuteWindow()
+    {
+        using var folder = new TemporaryFolder();
+        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+        var now = DateTimeOffset.Parse("2026-11-10T12:00:00Z");
+        var logs = new List<string>();
+        using (var queue = new EddnOutbox(
+            path,
+            EddnTransportTests.createTransport(_ => Task.FromResult(
+                new HttpResponseMessage(HttpStatusCode.OK))),
+            logs.Add,
+            () => now,
+            automaticProcessing: false))
+        {
+            queue.setEnabled(true, discardPendingWhenDisabled: false);
+            Assert.True(queue.enqueue(queued(now, "Port 1")));
+            Assert.True(queue.enqueue(queued(now, "Port 2")));
+            await queue.processDue(ct);
+
+            Assert.Empty(logs);
+
+            now = now.AddMinutes(15);
+            Assert.True(queue.enqueue(queued(now, "Port 3")));
+            await queue.processDue(ct);
+
+            Assert.Single(logs);
+            Assert.Contains("EDDN uploaded 2 message(s) in the previous 15-minute activity window.", logs[0]);
+        }
+
+        Assert.Equal(2, logs.Count);
+        Assert.Contains("EDDN uploaded 1 message(s) in the active session window.", logs[1]);
     }
 
     [Fact]
@@ -301,7 +339,7 @@ public sealed class EddnOutboxTests
         Assert.True(queue.enqueue(queued(now)));
 
         queue.setSuspended(true);
-        await queue.processDue();
+        await queue.processDue(ct);
 
         Assert.Equal(0, calls);
         Assert.Equal(1, queue.pendingCount);
@@ -309,7 +347,7 @@ public sealed class EddnOutboxTests
         Assert.False(queue.enqueue(queued(now, "Blocked Port")));
 
         queue.setSuspended(false);
-        await queue.processDue();
+        await queue.processDue(ct);
 
         Assert.Equal(1, calls);
         Assert.Equal(0, queue.pendingCount);
@@ -330,18 +368,18 @@ public sealed class EddnOutboxTests
         using var queue = outbox(path, transport, () => now);
         queue.setEnabled(true, discardPendingWhenDisabled: false);
         Assert.True(queue.enqueue(queued(now)));
-        var processing = queue.processDue();
-        await handler.Entered.WaitAsync(TimeSpan.FromSeconds(2));
+        var processing = queue.processDue(ct);
+        await handler.Entered.WaitAsync(TimeSpan.FromSeconds(2), ct);
 
         queue.setSuspended(true);
-        await processing.WaitAsync(TimeSpan.FromSeconds(2));
+        await processing.WaitAsync(TimeSpan.FromSeconds(2), ct);
 
         var saved = Assert.Single(loadSaved(path));
         Assert.Equal(0, saved.attempts);
         Assert.Equal(now, saved.nextAttempt);
 
         queue.setSuspended(false);
-        await queue.processDue();
+        await queue.processDue(ct);
 
         Assert.Equal(2, handler.Calls);
         Assert.Equal(0, queue.pendingCount);
@@ -362,20 +400,21 @@ public sealed class EddnOutboxTests
                 calls++;
                 return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
             }),
+            log: _ => { },
             utcNow: () => now,
             automaticProcessing: false,
             runtimeUploadAllowed: () => mayUpload);
         queue.setEnabled(true, discardPendingWhenDisabled: false);
         Assert.True(queue.enqueue(queued(now)));
 
-        await queue.processDue();
+        await queue.processDue(ct);
 
         Assert.Equal(0, calls);
         Assert.Equal(1, queue.pendingCount);
         Assert.True(Directory.Exists(storePath(path)));
 
         mayUpload = true;
-        await queue.processDue();
+        await queue.processDue(ct);
 
         Assert.Equal(1, calls);
         Assert.Equal(0, queue.pendingCount);
@@ -387,18 +426,19 @@ public sealed class EddnOutboxTests
         using var folder = new TemporaryFolder();
         var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
         var now = DateTimeOffset.Parse("2026-07-28T12:00:00Z");
-        var callbackCouldInspectQueue = false;
+        var callbackCouldAcquireSync = false;
         EddnOutbox? queue = null;
         queue = new EddnOutbox(
             path,
             EddnTransportTests.createTransport(_ =>
                 Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))),
+            log: _ => { },
             utcNow: () => now,
             automaticProcessing: false,
             runtimeUploadAllowed: () =>
             {
-                var inspection = Task.Run(() => queue!.pendingCount);
-                callbackCouldInspectQueue = inspection.Wait(TimeSpan.FromSeconds(1));
+                var inspection = Task.Run(() => queue!.hasExclusiveOwnership, ct);
+                callbackCouldAcquireSync = inspection.Wait(TimeSpan.FromSeconds(1));
                 return true;
             });
         using (queue)
@@ -406,22 +446,28 @@ public sealed class EddnOutboxTests
             queue.setEnabled(true, discardPendingWhenDisabled: false);
             Assert.True(queue.enqueue(queued(now)));
 
-            await queue.processDue();
+            await queue.processDue(ct);
 
-            Assert.True(callbackCouldInspectQueue);
+            Assert.True(callbackCouldAcquireSync);
         }
     }
 
     [Fact]
-    public void OnlyOneProcessCanOwnAndRewriteAnOutbox()
+    public async Task OnlyOneProcessCanOwnAnOutboxAndContenderAcquiresOnRetry()
     {
         using var folder = new TemporaryFolder();
         var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
         var now = DateTimeOffset.Parse("2026-07-28T12:00:00Z");
         var transport = EddnTransportTests.createTransport(_ =>
             Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        var secondLogs = new List<string>();
         var first = outbox(path, transport, () => now);
-        var second = outbox(path, transport, () => now);
+        var second = new EddnOutbox(
+            path,
+            transport,
+            secondLogs.Add,
+            () => now,
+            automaticProcessing: false);
         try
         {
             first.setEnabled(true, discardPendingWhenDisabled: false);
@@ -432,21 +478,52 @@ public sealed class EddnOutboxTests
             Assert.False(second.enqueue(queued(now, "Second Port")));
             Assert.Single(loadSaved(path));
 
+            // Quiet retry while still owned produces no duplicate warning spam.
+            await second.processDue(ct);
+            Assert.Single(secondLogs);
+            Assert.False(second.hasExclusiveOwnership);
+
+            // Releasing the first instance lets the second take ownership on its retry tick.
             first.Dispose();
-            second.setEnabled(true, discardPendingWhenDisabled: false);
+            await second.processDue(ct);
 
             Assert.True(second.hasExclusiveOwnership);
-            Assert.Equal(1, second.pendingCount);
-            Assert.True(second.enqueue(queued(now, "Second Port")));
-            Assert.Equal(
-                2,
-                loadSaved(path).Count);
+            Assert.Equal(0, second.pendingCount);
+            Assert.Contains(secondLogs, line => line.Contains(
+                "acquired the local outbox",
+                StringComparison.Ordinal));
         }
         finally
         {
             second.Dispose();
             first.Dispose();
         }
+    }
+
+    [Fact]
+    public void DisabledOutboxWithoutPendingStoreDoesNotContendForOwnershipLease()
+    {
+        using var folder = new TemporaryFolder();
+        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+        var now = DateTimeOffset.Parse("2026-07-28T12:00:00Z");
+        var transport = EddnTransportTests.createTransport(_ =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+        var disabledLogs = new List<string>();
+
+        using var active = outbox(path, transport, () => now);
+        active.setEnabled(true, discardPendingWhenDisabled: false);
+        Assert.True(active.hasExclusiveOwnership);
+
+        using var disabled = new EddnOutbox(
+            path,
+            transport,
+            disabledLogs.Add,
+            () => now,
+            automaticProcessing: false);
+        disabled.setEnabled(false, discardPendingWhenDisabled: true);
+
+        Assert.False(disabled.hasExclusiveOwnership);
+        Assert.Empty(disabledLogs);
     }
 
     [Fact]
@@ -466,21 +543,22 @@ public sealed class EddnOutboxTests
         {
             first.setEnabled(true, discardPendingWhenDisabled: false);
             Assert.True(first.enqueue(queued(now)));
-            var processing = first.processDue();
-            await handler.Entered.WaitAsync(TimeSpan.FromSeconds(2));
+            var processing = first.processDue(ct);
+            await handler.Entered.WaitAsync(TimeSpan.FromSeconds(2), ct);
 
             first.setEnabled(false, discardPendingWhenDisabled: false);
-            await handler.Cancelled.WaitAsync(TimeSpan.FromSeconds(2));
+            await handler.Cancelled.WaitAsync(TimeSpan.FromSeconds(2), ct);
             second = outbox(
                 path,
                 EddnTransportTests.createTransport(_ =>
                     Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))),
                 () => now);
+            second.setEnabled(true, discardPendingWhenDisabled: false);
 
             Assert.False(second.hasExclusiveOwnership);
 
             handler.Release();
-            await processing.WaitAsync(TimeSpan.FromSeconds(2));
+            await processing.WaitAsync(TimeSpan.FromSeconds(2), ct);
             second.setEnabled(true, discardPendingWhenDisabled: false);
 
             Assert.True(second.hasExclusiveOwnership);
@@ -492,31 +570,6 @@ public sealed class EddnOutboxTests
             second?.Dispose();
             first.Dispose();
         }
-    }
-
-    [Fact]
-    public void InvalidPersistedQueueIsQuarantinedWithoutThrowing()
-    {
-        using var folder = new TemporaryFolder();
-        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
-        File.WriteAllText(
-            path,
-            "[{\"id\":\"00000000-0000-0000-0000-000000000000\",\"schemaRef\":null}]");
-        var logs = new List<string>();
-
-        using var queue = new EddnOutbox(
-            path,
-            EddnTransportTests.createTransport(_ =>
-                Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))),
-            logs.Add,
-            automaticProcessing: false);
-
-        Assert.Equal(0, queue.pendingCount);
-        Assert.False(Directory.Exists(storePath(path)));
-        Assert.Single(Directory.GetFiles(folder.path, "eddn-outbox-v1.json.bad-*"));
-        Assert.Contains(logs, line => line.Contains(
-            "invalid or excessive entries",
-            StringComparison.Ordinal));
     }
 
     [Theory]
@@ -536,7 +589,7 @@ public sealed class EddnOutboxTests
         queue.setEnabled(true, discardPendingWhenDisabled: false);
         Assert.True(queue.enqueue(queued(now)));
 
-        await queue.processDue();
+        await queue.processDue(ct);
 
         Assert.Equal(0, queue.pendingCount);
         Assert.False(Directory.Exists(storePath(path)));
@@ -563,21 +616,23 @@ public sealed class EddnOutboxTests
     }
 
     [Fact]
-    public async Task UploadLoggingNeverRunsWhileTheQueueLockIsHeld()
+    public async Task UploadAndDisableLoggingNeverRunWhileTheQueueLockIsHeld()
     {
         using var folder = new TemporaryFolder();
         var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
         var now = DateTimeOffset.Parse("2026-07-28T12:00:00Z");
-        var callbackCouldInspectQueue = false;
+        var logCalls = 0;
+        var allLogsLockFree = true;
         EddnOutbox? queue = null;
         queue = new EddnOutbox(
             path,
             EddnTransportTests.createTransport(_ => Task.FromResult(
-                new HttpResponseMessage(HttpStatusCode.OK))),
+                new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))),
             _ =>
             {
-                var inspection = Task.Run(() => queue!.pendingCount);
-                callbackCouldInspectQueue = inspection.Wait(TimeSpan.FromSeconds(1));
+                logCalls++;
+                var inspection = Task.Run(() => queue!.hasExclusiveOwnership, ct);
+                allLogsLockFree &= inspection.Wait(TimeSpan.FromSeconds(1));
             },
             () => now,
             automaticProcessing: false);
@@ -586,39 +641,11 @@ public sealed class EddnOutboxTests
             queue.setEnabled(true, discardPendingWhenDisabled: false);
             Assert.True(queue.enqueue(queued(now)));
 
-            await queue.processDue();
-
-            Assert.True(callbackCouldInspectQueue);
-        }
-    }
-
-    [Fact]
-    public void DisableLoggingNeverRunsWhileTheQueueLockIsHeld()
-    {
-        using var folder = new TemporaryFolder();
-        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
-        var now = DateTimeOffset.Parse("2026-07-28T12:00:00Z");
-        var callbackCouldInspectQueue = false;
-        EddnOutbox? queue = null;
-        queue = new EddnOutbox(
-            path,
-            EddnTransportTests.createTransport(_ => Task.FromResult(
-                new HttpResponseMessage(HttpStatusCode.OK))),
-            _ =>
-            {
-                var inspection = Task.Run(() => queue!.pendingCount);
-                callbackCouldInspectQueue = inspection.Wait(TimeSpan.FromSeconds(1));
-            },
-            () => now,
-            automaticProcessing: false);
-        using (queue)
-        {
-            queue.setEnabled(true, discardPendingWhenDisabled: false);
-            Assert.True(queue.enqueue(queued(now)));
-
+            await queue.processDue(ct);
             queue.setEnabled(false, discardPendingWhenDisabled: true);
 
-            Assert.True(callbackCouldInspectQueue);
+            Assert.True(logCalls >= 2);
+            Assert.True(allLogsLockFree);
         }
     }
 
@@ -642,7 +669,7 @@ public sealed class EddnOutboxTests
             () => now);
         queue.setEnabled(true, discardPendingWhenDisabled: false);
         Assert.True(queue.enqueue(queued(now)));
-        var processing = queue.processDue();
+        var processing = queue.processDue(ct);
         await enteredTransport.Task;
 
         queue.Dispose();
@@ -659,15 +686,16 @@ public sealed class EddnOutboxTests
         return new EddnOutbox(
             path,
             transport,
+            log: _ => { },
             utcNow: clock,
             automaticProcessing: false);
     }
 
-    private static string storePath(string legacyPath) => legacyPath + ".d";
+    private static string storePath(string basePath) => basePath + ".d";
 
-    private static List<EddnQueuedMessage> loadSaved(string legacyPath)
+    private static List<EddnQueuedMessage> loadSaved(string basePath)
     {
-        return Directory.EnumerateFiles(storePath(legacyPath), "*.json")
+        return Directory.EnumerateFiles(storePath(basePath), "*.json")
             .Select(path => JsonConvert.DeserializeObject<EddnQueuedMessage>(
                 File.ReadAllText(path))!)
             .OrderBy(message => message.created)
@@ -683,13 +711,23 @@ public sealed class EddnOutboxTests
 
     private static async Task<string?> readStationName(HttpRequestMessage request)
     {
-        var compressed = await request.Content!.ReadAsByteArrayAsync();
+        var payload = await readPayload(request);
+        return payload["message"]?["StationName"]?.ToObject<string>();
+    }
+
+    private static async Task<string?> readSchemaRef(HttpRequestMessage request)
+    {
+        var payload = await readPayload(request);
+        return payload.Value<string>("$schemaRef");
+    }
+
+    private static async Task<JObject> readPayload(HttpRequestMessage request)
+    {
+        var compressed = await request.Content!.ReadAsByteArrayAsync(ct);
         using var input = new MemoryStream(compressed);
         using var gzip = new GZipStream(input, CompressionMode.Decompress);
         using var reader = new StreamReader(gzip, Encoding.UTF8);
-        var payload = Newtonsoft.Json.Linq.JObject.Parse(
-            await reader.ReadToEndAsync());
-        return payload["message"]?["StationName"]?.ToObject<string>();
+        return JObject.Parse(await reader.ReadToEndAsync(ct));
     }
 
     private static EddnQueuedMessage queued(
@@ -703,7 +741,7 @@ public sealed class EddnOutboxTests
             nextAttempt = created,
             schemaRef = "https://eddn.edcd.io/schemas/dockinggranted/1",
             header = EddnTransportTests.header(),
-            message = new Newtonsoft.Json.Linq.JObject
+            message = new JObject
             {
                 ["timestamp"] = "2026-07-28T12:00:00Z",
                 ["event"] = "DockingGranted",
@@ -748,9 +786,7 @@ public sealed class EddnOutboxTests
             if (Interlocked.Increment(ref calls) == 1)
             {
                 entered.TrySetResult();
-                await Task.Delay(
-                    Timeout.InfiniteTimeSpan,
-                    cancellationToken);
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             }
 
             return new HttpResponseMessage(HttpStatusCode.OK);

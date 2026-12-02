@@ -12,7 +12,7 @@ namespace SrvSurvey.net
         internal const int MaximumPayloadBytes = 1024 * 1024;
         internal const int MaximumUncompressedPayloadBytes = 10 * 1024 * 1024;
         internal const int MaximumResponseDetailBytes = 2048;
-        internal const bool testSchemasEnabled = true;
+        internal const bool testSchemasEnabled = false;
 
         private static readonly Uri defaultEndpoint =
             new("https://eddn.edcd.io:4430/upload/");
@@ -32,26 +32,32 @@ namespace SrvSurvey.net
             validateEndpoint(this.endpoint);
         }
 
-        internal EddnQueuedMessage prepare(
+        internal static EddnQueuedMessage prepare(
             JObject message,
             string schemaRef,
-            UploadPayloadHeader header)
+            UploadPayloadHeader header,
+            DateTimeOffset? capturedAt = null)
         {
             ArgumentNullException.ThrowIfNull(message);
             ArgumentException.ThrowIfNullOrWhiteSpace(schemaRef);
             ArgumentNullException.ThrowIfNull(header);
 
-            schemaRef = applySchemaPolicy(schemaRef, testSchemasEnabled);
+            var created = capturedAt ?? DateTimeOffset.UtcNow;
 
             return new EddnQueuedMessage
             {
                 id = Guid.NewGuid(),
-                created = DateTimeOffset.UtcNow,
-                nextAttempt = DateTimeOffset.UtcNow,
-                schemaRef = schemaRef,
+                created = created,
+                nextAttempt = created,
+                schemaRef = normalizeSchemaReference(schemaRef),
                 header = header.clone(),
                 message = new JObject(message),
             };
+        }
+
+        internal static string normalizeSchemaReference(string schemaRef)
+        {
+            return applySchemaPolicy(schemaRef, testSchemasEnabled);
         }
 
         internal static string applySchemaPolicy(
@@ -59,9 +65,9 @@ namespace SrvSurvey.net
             bool useTestSchemas)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(schemaRef);
-            var liveSchemaRef = schemaRef.EndsWith("/test", StringComparison.Ordinal)
-                ? schemaRef[..^"/test".Length]
-                : schemaRef;
+            var liveSchemaRef = schemaRef.Trim();
+            while (liveSchemaRef.EndsWith("/test", StringComparison.Ordinal))
+                liveSchemaRef = liveSchemaRef[..^"/test".Length];
             return useTestSchemas ? liveSchemaRef + "/test" : liveSchemaRef;
         }
 
@@ -81,6 +87,8 @@ namespace SrvSurvey.net
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(queued);
+
+            queued.schemaRef = normalizeSchemaReference(queued.schemaRef);
 
             var payload = JsonConvert.SerializeObject(
                 queued.toPayload(),

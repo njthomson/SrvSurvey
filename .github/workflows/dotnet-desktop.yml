@@ -93,8 +93,10 @@ jobs:
       env:
         Configuration: ${{ matrix.configuration }}
 
-    - name: Run EDDN tests
-      run: dotnet test tests/SrvSurvey.EddnTests/SrvSurvey.EddnTests.csproj --configuration Release --no-restore --verbosity normal
+    - name: Run tests
+      run: dotnet test SrvSurvey.Tests/SrvSurvey.Tests.csproj --configuration $env:Configuration -p:Platform=x64 --no-restore --verbosity normal
+      env:
+        Configuration: ${{ matrix.configuration }}
 
     # Create the app package by building and packaging the Windows Application ClickOnce publish profile
     - name: Create ClickOnce package

@@ -2,7 +2,7 @@ using Newtonsoft.Json;
 using SrvSurvey.game;
 using Xunit;
 
-namespace SrvSurvey.net;
+namespace SrvSurvey.Tests.Eddn;
 
 public sealed class LoadGameExpansionFlagsTests
 {
@@ -26,5 +26,12 @@ public sealed class LoadGameExpansionFlagsTests
         Assert.NotNull(loadGame);
         Assert.False(loadGame.Horizons);
         Assert.True(loadGame.Odyssey);
+    }
+
+    [Fact]
+    public void JournalFileExpansionPropertiesRemainNonNullableBooleans()
+    {
+        Assert.Equal(typeof(bool), typeof(JournalFile).GetProperty(nameof(JournalFile.isGameHorizons))!.PropertyType);
+        Assert.Equal(typeof(bool), typeof(JournalFile).GetProperty(nameof(JournalFile.isGameOdyssey))!.PropertyType);
     }
 }

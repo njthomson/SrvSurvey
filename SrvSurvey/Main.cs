@@ -335,9 +335,7 @@ namespace SrvSurvey
                     // EDDN must fail closed when shared file attribution cannot
                     // be established. Other game/process handling remains live.
                     if (Game.settings.eddnUploadEnabled)
-                        Game.eddn.setSuspended(
-                            true,
-                            "EDDN sharing is paused because running Elite instances could not be checked; pending uploads were preserved.");
+                        Game.eddn.onProcessCheckFailed(ex);
                     // report but ignore any errors here
                     Game.log($"timer1_Tick: GetProcessesByName failed:\r\n\t{ex.Message}\r\n{ex.StackTrace}");
                 }

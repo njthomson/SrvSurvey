@@ -1,4 +1,5 @@
 using Newtonsoft.Json.Linq;
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace SrvSurvey.net
@@ -8,6 +9,13 @@ namespace SrvSurvey.net
         long systemAddress,
         double[] starPosition);
 
+    internal sealed record EddnStatusSnapshot(
+        DateTimeOffset? timestamp,
+        string? bodyName,
+        bool hasLatLong,
+        double latitude,
+        double longitude);
+
     internal sealed record EddnMessageContext(
         EddnLocationContext? location,
         bool? horizons,
@@ -15,7 +23,8 @@ namespace SrvSurvey.net
         string? statusBodyName = null,
         string? trackedBodyName = null,
         int? trackedBodyId = null,
-        string? trackedBodyType = null);
+        string? trackedBodyType = null,
+        EddnStatusSnapshot? status = null);
 
     internal sealed record EddnPreparedMessage(
         string eventName,
@@ -30,6 +39,8 @@ namespace SrvSurvey.net
     {
         private const string schemaRoot = "https://eddn.edcd.io/schemas/";
         private const string horizonsSku = "ELITE_HORIZONS_V_PLANETARY_LANDINGS";
+        private const string temporaryStationReason = "the station is a temporary Operations instance";
+        private static readonly TimeSpan regexTimeout = TimeSpan.FromSeconds(1);
 
         private static readonly HashSet<string> genericEvents = new(StringComparer.Ordinal)
         {
@@ -52,11 +63,13 @@ namespace SrvSurvey.net
 
         private static readonly Regex canonicalCommodityName = new(
             @"^\$(.+)_name;$",
-            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
+            regexTimeout);
 
         private static readonly Regex moduleName = new(
             @"^Hpt_|^Int_|Armour_",
-            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+            RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
+            regexTimeout);
 
         internal static bool isCompanionEvent(string? eventName)
         {
@@ -105,6 +118,9 @@ namespace SrvSurvey.net
                 return false;
             }
 
+            if (isTemporaryStation(raw))
+                return fail(temporaryStationReason, out prepared, out reason);
+
             if (genericEvents.Contains(eventName))
                 return tryBuildGenericJournal(raw, context, out prepared, out reason);
 
@@ -123,15 +139,11 @@ namespace SrvSurvey.net
                     message["StarPos"] = position(context.location!);
                     addFlags(message, context);
 
-                    var bodyNamesAgree = !string.IsNullOrWhiteSpace(context.statusBodyName)
-                        && string.Equals(
-                            context.statusBodyName,
-                            context.trackedBodyName,
-                            StringComparison.Ordinal);
+                    var bodyNamesAgree = hasMatchingBodyNames(context);
                     if (!message.ContainsKey("BodyName")
-                        && bodyNamesAgree
+                        && !string.IsNullOrWhiteSpace(context.statusBodyName)
                         && (!message.ContainsKey("BodyID")
-                            || message.Value<int?>("BodyID") == context.trackedBodyId))
+                            || (bodyNamesAgree && message.Value<int?>("BodyID") == context.trackedBodyId)))
                     {
                         message["BodyName"] = context.statusBodyName;
                     }
@@ -146,6 +158,34 @@ namespace SrvSurvey.net
                     {
                         message["BodyID"] = context.trackedBodyId.Value;
                     }
+                    break;
+
+                case "ScanOrganic":
+                    schema = "scanorganic/1";
+                    var bodyId = raw.Value<int?>("BodyID") ?? raw.Value<int?>("Body");
+                    if (!hasMatchingLocation(raw, context, raw.ContainsKey("StarSystem") ? "StarSystem" : null)
+                        || bodyId is not >= 0
+                        || raw.Value<string>("ScanType") is not ("Log" or "Sample")
+                        || raw["Genus"]?.Type != JTokenType.String
+                        || raw["Species"]?.Type != JTokenType.String)
+                    {
+                        return fail("the organic scan lacked matching location or supported sampling evidence", out prepared, out reason);
+                    }
+                    message = select(raw,
+                        "timestamp", "event", "ScanType", "Genus", "Species", "Variant",
+                        "SystemAddress", "BodyName");
+                    message["StarSystem"] = context.location!.systemName;
+                    message["StarPos"] = position(context.location);
+                    message["BodyID"] = bodyId.Value;
+                    if (hasMatchingBodyNames(context)
+                        && context.trackedBodyId == bodyId
+                        && (!message.ContainsKey("BodyName")
+                            || string.Equals(message.Value<string>("BodyName"), context.statusBodyName, StringComparison.Ordinal)))
+                    {
+                        message["BodyName"] ??= context.statusBodyName;
+                        addSurfaceCoordinates(message, context.status, getEventTimestamp(raw));
+                    }
+                    addFlags(message, context);
                     break;
 
                 case "ApproachSettlement":
@@ -260,6 +300,9 @@ namespace SrvSurvey.net
             ArgumentNullException.ThrowIfNull(context);
 
             prepared = null;
+            if (isTemporaryStation(companion))
+                return fail(temporaryStationReason, out prepared, out reason);
+
             var eventName = companion.Value<string>("event");
             JObject message;
             string schema;
@@ -271,8 +314,8 @@ namespace SrvSurvey.net
                     break;
 
                 case "Outfitting":
-                    schema = "outfitting/2";
-                    message = buildOutfitting(companion, context);
+                    message = buildOutfitting(companion, context, out var detailedModules);
+                    schema = detailedModules ? "outfitting/3" : "outfitting/2";
                     break;
 
                 case "Shipyard":
@@ -491,9 +534,14 @@ namespace SrvSurvey.net
             return message;
         }
 
-        private static JObject buildOutfitting(JObject source, EddnMessageContext context)
+        private static JObject buildOutfitting(
+            JObject source,
+            EddnMessageContext context,
+            out bool detailedModules)
         {
             var modules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var details = new Dictionary<long, JObject>();
+            var completeDetails = true;
             foreach (var item in source["Items"] as JArray ?? [])
             {
                 if (item is not JObject module) continue;
@@ -508,15 +556,24 @@ namespace SrvSurvey.net
                     continue;
                 }
                 modules.Add(normalizeModuleName(name));
+                if (tryGetModuleDetails(module, out var id, out var detail))
+                    details.TryAdd(id, detail!);
+                else
+                    completeDetails = false;
             }
 
+            detailedModules = completeDetails && details.Count > 0;
             var message = new JObject
             {
                 ["systemName"] = source.Value<string>("StarSystem"),
                 ["stationName"] = source.Value<string>("StationName"),
                 ["marketId"] = source.Value<long?>("MarketID"),
                 ["timestamp"] = source["timestamp"]?.DeepClone(),
-                ["modules"] = new JArray(modules.OrderBy(value => value, StringComparer.Ordinal)),
+                ["modules"] = detailedModules
+                    ? new JArray(details.Values
+                        .OrderBy(value => value.Value<string>("Name"), StringComparer.Ordinal)
+                        .ThenBy(value => value.Value<long>("id")))
+                    : new JArray(modules.OrderBy(value => value, StringComparer.Ordinal)),
             };
             addFlags(message, context with
             {
@@ -524,6 +581,67 @@ namespace SrvSurvey.net
             });
             removeNulls(message);
             return message;
+        }
+
+        private static bool tryGetModuleDetails(JObject module, out long id, out JObject? detail)
+        {
+            id = 0;
+            detail = null;
+            var coins = module["BuyMercCoinsPrice"];
+            if (module["id"]?.Type != JTokenType.Integer
+                || module["BuyPrice"]?.Type != JTokenType.Integer
+                || (coins != null && coins.Type != JTokenType.Integer))
+            {
+                return false;
+            }
+
+            id = module.Value<long>("id");
+            if (id <= 0
+                || module.Value<long>("BuyPrice") < 0
+                || (coins?.Value<long>() ?? 0) < 0)
+            {
+                return false;
+            }
+
+            detail = select(module, "id", "Name", "BuyPrice", "BuyMercCoinsPrice");
+            detail["Name"] = normalizeModuleName(module.Value<string>("Name")!);
+            detail["BuyMercCoinsPrice"] ??= 0;
+            return true;
+        }
+
+        private static bool isTemporaryStation(JObject source) =>
+            source.Value<long?>("MarketID") is >= 127000000 and <= 127999999;
+
+        internal static DateTimeOffset? getEventTimestamp(JObject source) =>
+            DateTimeOffset.TryParse(
+                source.Value<string>("timestamp"),
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal,
+                out var timestamp)
+                ? timestamp
+                : null;
+
+        private static bool hasMatchingBodyNames(EddnMessageContext context) =>
+            !string.IsNullOrWhiteSpace(context.statusBodyName)
+            && string.Equals(context.statusBodyName, context.trackedBodyName, StringComparison.Ordinal);
+
+        private static void addSurfaceCoordinates(
+            JObject message,
+            EddnStatusSnapshot? status,
+            DateTimeOffset? eventTimestamp)
+        {
+            if (status != null
+                && eventTimestamp.HasValue
+                && status.timestamp == eventTimestamp
+                && status.hasLatLong
+                && double.IsFinite(status.latitude)
+                && status.latitude is >= -90 and <= 90
+                && double.IsFinite(status.longitude)
+                && status.longitude is >= -180 and <= 180)
+            {
+                message["Latitude"] = status.latitude;
+                message["Longitude"] = status.longitude;
+            }
         }
 
         private static JObject buildShipyard(JObject source, EddnMessageContext context)
@@ -629,6 +747,7 @@ namespace SrvSurvey.net
             string[] required = eventName switch
             {
                 "CodexEntry" => ["timestamp", "event", "System", "StarPos", "SystemAddress", "EntryID"],
+                "ScanOrganic" => ["timestamp", "event", "StarSystem", "StarPos", "SystemAddress", "ScanType", "Genus", "Species", "BodyID"],
                 "ApproachSettlement" => ["timestamp", "event", "StarSystem", "StarPos", "SystemAddress", "Name", "BodyID", "BodyName", "Latitude", "Longitude"],
                 "DockingDenied" => ["timestamp", "event", "MarketID", "StationName", "Reason"],
                 "DockingGranted" => ["timestamp", "event", "MarketID", "StationName"],
@@ -702,7 +821,8 @@ namespace SrvSurvey.net
         {
             var result = new JObject();
             foreach (var name in names)
-                if (source[name] != null) result[name] = source[name]!.DeepClone();
+                if (source[name] is { Type: not JTokenType.Null } value)
+                    result[name] = value.DeepClone();
             removeLocalised(result);
             return result;
         }

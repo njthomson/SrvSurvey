@@ -1,0 +1,417 @@
+using Newtonsoft.Json.Linq;
+using SrvSurvey.game;
+using SrvSurvey.net;
+using System.Reflection;
+using Xunit;
+
+namespace SrvSurvey.Tests.Eddn;
+
+public sealed class EddnSessionPublisherTests
+{
+    private static CancellationToken ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public void GameOwnsOnlyTheApplicationLifetimeEddnService()
+    {
+        var staticEddnFields = typeof(Game)
+            .GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+            .Where(field => field.FieldType == typeof(EDDN));
+        var instanceEddnFields = typeof(Game)
+            .GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Where(field => field.FieldType == typeof(EDDN));
+        var mainEddnFields = typeof(Main)
+            .GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Where(field => field.FieldType == typeof(EDDN));
+
+        Assert.Single(staticEddnFields);
+        Assert.Empty(instanceEddnFields);
+        Assert.Empty(mainEddnFields);
+    }
+
+    [Fact]
+    public void SignalBatchKeepsItsSourceSystemWhenJumpFlushesIt()
+    {
+        var sink = new RecordingSink();
+        using var session = createSession(sink, "Commander A", location("System A", 123));
+
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-08-22T12:00:00Z","event":"FSSSignalDiscovered","SystemAddress":123,"SignalName":"$MULTIPLAYER_SCENARIO42_TITLE;","SignalType":"FleetCarrier"}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-08-22T12:00:01Z","event":"FSDJump","StarSystem":"System B","SystemAddress":456,"StarPos":[4,5,6]}
+            """));
+
+        Assert.Equal(2, sink.messages.Count);
+        var signals = sink.messages[0].prepared.message;
+        Assert.Equal("FSSSignalDiscovered", signals.Value<string>("event"));
+        Assert.Equal("System A", signals.Value<string>("StarSystem"));
+        Assert.Equal(123, signals.Value<long>("SystemAddress"));
+        Assert.Equal([1d, 2d, 3d], signals["StarPos"]!.Values<double>());
+
+        var jump = sink.messages[1].prepared.message;
+        Assert.Equal("System B", jump.Value<string>("StarSystem"));
+        Assert.Equal(456, jump.Value<long>("SystemAddress"));
+    }
+
+    [Fact]
+    public void LeavingABodyClearsTrackedPlanetBeforeCarrierDocking()
+    {
+        var sink = new RecordingSink();
+        using var session = createSession(sink, "Commander A", location("System A", 123));
+
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:01Z","event":"ApproachBody","StarSystem":"System A","SystemAddress":123,"Body":"System A 1","BodyID":4}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:02Z","event":"LeaveBody","Body":"System A 1","BodyID":4}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:03Z","event":"Docked","StarSystem":"System A","SystemAddress":123,"MarketID":128000111,"StationName":"Test Carrier","StationType":"FleetCarrier"}
+            """));
+
+        var docked = Assert.Single(sink.messages).prepared.message;
+        Assert.Equal("Test Carrier", docked.Value<string>("StationName"));
+        Assert.Null(docked["Body"]);
+        Assert.Null(docked["BodyType"]);
+    }
+
+    [Fact]
+    public void TemporaryOperationsLocationStillUpdatesSystemContextForSubsequentScans()
+    {
+        var sink = new RecordingSink();
+        var logs = new List<string>();
+        using var session = createSession(sink, "Commander A", location("System A", 123), logs.Add);
+
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:01Z","event":"Location","StarSystem":"System B","SystemAddress":456,"StarPos":[7,8,9],"MarketID":127000512,"StationName":"$Operations_Runner_Name;","Docked":true}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:02Z","event":"Scan","StarSystem":"System B","SystemAddress":456,"BodyName":"System B 1","BodyID":4}
+            """));
+
+        var scan = Assert.Single(sink.messages).prepared.message;
+        Assert.Equal("Scan", scan.Value<string>("event"));
+        Assert.Equal("System B", scan.Value<string>("StarSystem"));
+        Assert.Equal([7d, 8d, 9d], scan["StarPos"]!.Values<double>());
+    }
+
+    [Fact]
+    public void LiveScanOrganicPublishesLogWithMatchingStatusAndSilentlySkipsAnalyse()
+    {
+        var sink = new RecordingSink();
+        var logs = new List<string>();
+        using var session = createSession(sink, "Commander A", location("System A", 123), logs.Add);
+
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:01Z","event":"ApproachBody","Body":"System A 1","BodyID":4}
+            """));
+        var status = new EddnStatusSnapshot(
+            DateTimeOffset.Parse("2026-11-10T12:00:02Z"),
+            "System A 1",
+            hasLatLong: true,
+            latitude: 12.5,
+            longitude: -43.25);
+        session.onJournalEntry(
+            JObject.Parse(
+                """
+                {"timestamp":"2026-11-10T12:00:02Z","event":"ScanOrganic","ScanType":"Log","Genus":"$Genus_Name;","Species":"$Species_Name;","SystemAddress":123,"Body":4}
+                """),
+            status);
+        session.onJournalEntry(
+            JObject.Parse(
+                """
+                {"timestamp":"2026-11-10T12:00:03Z","event":"ScanOrganic","ScanType":"Analyse","Genus":"$Genus_Name;","Species":"$Species_Name;","SystemAddress":123,"Body":4}
+                """),
+            status);
+
+        Assert.Empty(logs);
+        var organic = Assert.Single(sink.messages).prepared;
+        Assert.Equal("https://eddn.edcd.io/schemas/scanorganic/1", organic.schemaRef);
+        Assert.Equal(12.5, organic.message.Value<double>("Latitude"));
+        Assert.Equal(-43.25, organic.message.Value<double>("Longitude"));
+    }
+
+    [Theory]
+    [InlineData(false, null)]
+    [InlineData(true, "System B 1")]
+    public void CodexAfterJumpUsesOnlyStatusFromPostArrivalEventTime(bool freshStatus, string? expectedBody)
+    {
+        var sink = new RecordingSink();
+        using var session = createSession(sink, "Commander A", location("System A", 123));
+
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:03Z","event":"FSDJump","StarSystem":"System B","SystemAddress":456,"StarPos":[7,8,9]}
+            """));
+        var status = new EddnStatusSnapshot(
+            DateTimeOffset.Parse(freshStatus ? "2026-11-10T12:00:04Z" : "2026-11-10T12:00:01Z"),
+            freshStatus ? "System B 1" : "System A 1",
+            hasLatLong: false,
+            latitude: 0,
+            longitude: 0);
+        session.onJournalEntry(
+            JObject.Parse(
+                """
+                {"timestamp":"2026-11-10T12:00:04Z","event":"CodexEntry","System":"System B","SystemAddress":456,"EntryID":10,"Name":"$Codex_Entry_Name;","Region":"$Codex_RegionName_18;","Category":"$Codex_Category_Biology;","SubCategory":"$Codex_SubCategory_Organic_Structures;"}
+                """),
+            status);
+
+        Assert.Equal(2, sink.messages.Count);
+        Assert.Equal(expectedBody, sink.messages[1].prepared.message.Value<string>("BodyName"));
+    }
+
+    [Fact]
+    public void QueuedHeadersRemainBoundToTheirCommanderSession()
+    {
+        var sink = new RecordingSink();
+        using (var first = createSession(sink, "Commander A", location("System A", 123)))
+        {
+            first.onJournalEntry(jump("System A", 123));
+        }
+
+        using (var second = createSession(sink, "Commander B", location("System B", 456)))
+        {
+            second.onJournalEntry(jump("System B", 456));
+        }
+
+        Assert.Equal(["Commander A", "Commander B"],
+            sink.messages.Select(item => item.header.uploaderID));
+    }
+
+    [Fact]
+    public void DifferentLoadGameCommanderStopsTheOldSession()
+    {
+        var sink = new RecordingSink();
+        var logs = new List<string>();
+        using var session = createSession(
+            sink,
+            "Commander A",
+            location("System A", 123),
+            logs.Add);
+
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-08-22T12:00:00Z","event":"LoadGame","Commander":"Commander B"}
+            """));
+        session.onJournalEntry(jump("System A", 123));
+
+        Assert.Empty(sink.messages);
+        Assert.Contains(logs, line => line.Contains(
+            "a new Game session must capture the new Commander",
+            StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task RuntimeGenerationChangeDuringCompanionReadRejectsStaleDataWithoutLogSpam()
+    {
+        var sink = new RecordingSink();
+        var logs = new List<string>();
+        var readerStarted = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseReader = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        using var session = new EddnSessionPublisher(
+            sink,
+            header("Commander A"),
+            Path.GetTempPath(),
+            location("System A", 123),
+            initialHorizons: true,
+            initialOdyssey: true,
+            log: logs.Add,
+            companionReader: async (_, _, cancellationToken) =>
+            {
+                readerStarted.TrySetResult();
+                await releaseReader.Task.WaitAsync(cancellationToken);
+                return new EddnCompanionReadResult(
+                    JObject.Parse(
+                        """
+                        {"timestamp":"2026-08-22T12:00:00Z","event":"NavRoute","Route":[]}
+                        """),
+                    null);
+            });
+
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-08-22T12:00:00Z","event":"NavRoute"}
+            """));
+        await readerStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+        sink.invalidate();
+        releaseReader.TrySetResult();
+        await session.waitForCompanionReadsAsync().WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        Assert.Empty(sink.messages);
+        Assert.Empty(logs);
+    }
+
+    [Fact]
+    public async Task AsyncRejectionReleasesReservedCompanionSignatureSoRetryCanPublish()
+    {
+        var sink = new RecordingSink();
+        var marketJson =
+            """
+            {"timestamp":"2026-11-10T12:00:00Z","event":"Market","MarketID":42,"StationName":"Test Port","StarSystem":"System A","Items":[]}
+            """;
+        using var session = new EddnSessionPublisher(
+            sink,
+            header("Commander A"),
+            Path.GetTempPath(),
+            location("System A", 123),
+            initialHorizons: true,
+            initialOdyssey: true,
+            log: _ => { },
+            companionReader: (_, _, _) => Task.FromResult(
+                new EddnCompanionReadResult(JObject.Parse(marketJson), null)));
+
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:00Z","event":"Market","MarketID":42}
+            """));
+        await session.waitForCompanionReadsAsync().WaitAsync(TimeSpan.FromSeconds(2), ct);
+        Assert.Single(sink.messages);
+
+        // Simulate async background persistence rejecting the first snapshot.
+        sink.lastOnRejected!.Invoke();
+
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:05Z","event":"Market","MarketID":42}
+            """));
+        await session.waitForCompanionReadsAsync().WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        Assert.Equal(2, sink.messages.Count);
+    }
+
+    [Fact]
+    public async Task JournalCallbackFinishingAfterDisposeDoesNotTouchDisposedState()
+    {
+        var sink = new BlockingBeginSink();
+        var session = createSession(sink, "Commander A", location("System A", 123));
+        var publishing = Task.Run(() =>
+            session.onJournalEntry(jump("System A", 123)), ct);
+        await sink.entered.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        session.Dispose();
+        sink.release.TrySetResult();
+
+        await publishing.WaitAsync(TimeSpan.FromSeconds(2), ct);
+        Assert.Equal(0, sink.enqueueAttempts);
+    }
+
+    private static EddnSessionPublisher createSession(
+        IEddnSessionSink sink,
+        string commander,
+        EddnLocationContext initialLocation,
+        Action<string>? log = null)
+    {
+        return new EddnSessionPublisher(
+            sink,
+            header(commander),
+            Path.GetTempPath(),
+            initialLocation,
+            initialHorizons: true,
+            initialOdyssey: true,
+            log: log ?? (_ => { }));
+    }
+
+    private static UploadPayloadHeader header(string commander)
+    {
+        return new UploadPayloadHeader(
+            commander,
+            "4.1.2.3",
+            "r123/r0",
+            "2.0.95.0");
+    }
+
+    private static EddnLocationContext location(string name, long address)
+    {
+        return new EddnLocationContext(name, address, [1, 2, 3]);
+    }
+
+    private static JObject jump(string system, long address)
+    {
+        return new JObject
+        {
+            ["timestamp"] = "2026-08-22T12:00:00Z",
+            ["event"] = "FSDJump",
+            ["StarSystem"] = system,
+            ["SystemAddress"] = address,
+            ["StarPos"] = new JArray(1, 2, 3),
+        };
+    }
+
+    private sealed class RecordingSink : IEddnSessionSink
+    {
+        internal readonly List<(EddnPreparedMessage prepared, UploadPayloadHeader header)> messages = [];
+        internal Action? lastOnRejected;
+        private long generation = 1;
+        private bool enabled = true;
+
+        public bool tryBeginIngestion(out long generation)
+        {
+            generation = this.generation;
+            return enabled;
+        }
+
+        public bool isGenerationCurrent(long generation)
+        {
+            return enabled && this.generation == generation;
+        }
+
+        public bool tryEnqueue(
+            EddnPreparedMessage prepared,
+            UploadPayloadHeader header,
+            long expectedGeneration,
+            Action? onRejected = null)
+        {
+            if (!enabled || expectedGeneration != generation) return false;
+            lastOnRejected = onRejected;
+            messages.Add((
+                prepared with { message = new JObject(prepared.message) },
+                header.clone()));
+            return true;
+        }
+
+        internal void invalidate()
+        {
+            generation++;
+            enabled = false;
+        }
+    }
+
+    private sealed class BlockingBeginSink : IEddnSessionSink
+    {
+        internal readonly TaskCompletionSource entered = new(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly TaskCompletionSource release = new(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        internal int enqueueAttempts;
+
+        public bool tryBeginIngestion(out long generation)
+        {
+            generation = 1;
+            entered.TrySetResult();
+            release.Task.GetAwaiter().GetResult();
+            return true;
+        }
+
+        public bool isGenerationCurrent(long generation) => true;
+
+        public bool tryEnqueue(
+            EddnPreparedMessage prepared,
+            UploadPayloadHeader header,
+            long expectedGeneration,
+            Action? onRejected = null)
+        {
+            enqueueAttempts++;
+            return true;
+        }
+    }
+}
