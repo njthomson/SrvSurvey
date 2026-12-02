@@ -8,7 +8,35 @@ namespace SrvSurvey.Tests.Eddn;
 public sealed class EddnServiceTests
 {
     [Fact]
-    public async Task EnqueuePersistsAsynchronouslyOffCallerThreadAndDrainsOnDispose()
+    public void EnqueuePersistsAsynchronouslyOffCallerThreadAndDrainsOnDispose()
+    {
+        for (var iteration = 0; iteration < 10; iteration++)
+        {
+            using var folder = new TemporaryFolder();
+            var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+            var transport = EddnTransportTests.createTransport(_ =>
+                Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)));
+            var outbox = new EddnOutbox(
+                path,
+                transport,
+                log: _ => { },
+                automaticProcessing: false);
+
+            using (var eddn = new EDDN(transport, outbox, initialEnabled: true, log: _ => { }))
+            {
+                var sink = (IEddnSessionSink)eddn;
+                Assert.True(sink.tryBeginIngestion(out var generation));
+                Assert.True(sink.tryEnqueue(prepared(), EddnTransportTests.header(), generation));
+                Assert.Equal(1, eddn.pendingCount);
+            }
+
+            // Even when Dispose runs before the background writer starts, the accepted write persists cleanly.
+            Assert.Single(Directory.GetFiles(path + ".d", "*.json"));
+        }
+    }
+
+    [Fact]
+    public async Task VerifyRuntimeAttributionDetectsSecondEliteClientImmediately()
     {
         using var folder = new TemporaryFolder();
         var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
@@ -19,17 +47,23 @@ public sealed class EddnServiceTests
             transport,
             log: _ => { },
             automaticProcessing: false);
+        var multipleClients = false;
 
-        using (var eddn = new EDDN(transport, outbox, initialEnabled: true, log: _ => { }))
-        {
-            var sink = (IEddnSessionSink)eddn;
-            Assert.True(sink.tryBeginIngestion(out var generation));
-            Assert.True(sink.tryEnqueue(prepared(), EddnTransportTests.header(), generation));
-            Assert.Equal(1, eddn.pendingCount);
-        }
+        using var eddn = new EDDN(
+            transport,
+            outbox,
+            initialEnabled: true,
+            hasMultipleEliteProcesses: () => multipleClients,
+            log: _ => { });
+        await eddn.flushWritesAsync();
 
-        // Verify the background writer flushed the file to disk before Dispose returned.
-        Assert.Single(Directory.GetFiles(path + ".d", "*.json"));
+        var sink = (IEddnSessionSink)eddn;
+        Assert.True(sink.tryBeginIngestion(out var generation));
+        Assert.True(sink.verifyRuntimeAttribution(generation));
+
+        multipleClients = true;
+        Assert.False(sink.verifyRuntimeAttribution(generation));
+        Assert.False(sink.tryBeginIngestion(out _));
     }
 
     [Fact]

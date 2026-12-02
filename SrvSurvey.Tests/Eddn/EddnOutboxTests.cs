@@ -50,6 +50,155 @@ public sealed class EddnOutboxTests
     }
 
     [Fact]
+    public async Task CompanionPayloadsWithoutEventFieldSurviveRestart()
+    {
+        using var folder = new TemporaryFolder();
+        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+        var now = DateTimeOffset.Parse("2026-11-10T12:00:00Z");
+        var context = new EddnMessageContext(
+            new EddnLocationContext("Test A", 123, [1, 2, 3]),
+            horizons: true,
+            odyssey: true);
+        var header = EddnTransportTests.header();
+
+        var companions = new[]
+        {
+            JObject.Parse("""{"timestamp":"2026-11-10T12:00:01Z","event":"Market","MarketID":42,"StationName":"Port A","StarSystem":"Test A","Items":[]}"""),
+            JObject.Parse("""{"timestamp":"2026-11-10T12:00:02Z","event":"Outfitting","MarketID":42,"StationName":"Port A","StarSystem":"Test A","Items":[{"id":100,"Name":"hpt_beamlaser_fixed_small","BuyPrice":5000}]}"""),
+            JObject.Parse("""{"timestamp":"2026-11-10T12:00:03Z","event":"Outfitting","MarketID":43,"StationName":"Port B","StarSystem":"Test A","Items":[{"Name":"hpt_beamlaser_fixed_small"}]}"""),
+            JObject.Parse("""{"timestamp":"2026-11-10T12:00:04Z","event":"Shipyard","MarketID":42,"StationName":"Port A","StarSystem":"Test A","PriceList":[{"ShipType":"adder"}]}"""),
+        };
+
+        using (var first = outbox(
+            path,
+            EddnTransportTests.createTransport(_ => Task.FromResult(
+                new HttpResponseMessage(HttpStatusCode.OK))),
+            () => now))
+        {
+            first.setEnabled(true, discardPendingWhenDisabled: false);
+            for (var i = 0; i < companions.Length; i++)
+            {
+                Assert.True(EddnMessageSanitizer.tryBuildCompanion(
+                    companions[i], context, out var prepared, out var reason), reason);
+                Assert.Null(prepared!.message["event"]);
+                Assert.True(first.enqueue(EddnTransport.prepare(
+                    prepared.message, prepared.schemaRef, header, now.AddSeconds(i))));
+            }
+
+            Assert.Equal(4, first.pendingCount);
+        }
+
+        var deliveredSchemas = new List<string?>();
+        using var restarted = outbox(
+            path,
+            EddnTransportTests.createTransport(async request =>
+            {
+                deliveredSchemas.Add(await readSchemaRef(request));
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }),
+            () => now.AddMinutes(1));
+        restarted.setEnabled(true, discardPendingWhenDisabled: false);
+
+        Assert.Equal(4, restarted.pendingCount);
+        Assert.Empty(Directory.GetFiles(storePath(path), "*.bad-*"));
+
+        await restarted.processDue(ct);
+
+        Assert.Equal(
+            [
+                "https://eddn.edcd.io/schemas/commodity/3",
+                "https://eddn.edcd.io/schemas/outfitting/3",
+                "https://eddn.edcd.io/schemas/outfitting/2",
+                "https://eddn.edcd.io/schemas/shipyard/2",
+            ],
+            deliveredSchemas);
+        Assert.Equal(0, restarted.pendingCount);
+        Assert.False(Directory.Exists(storePath(path)));
+    }
+
+    [Fact]
+    public async Task RevokedPurgeMarkerPreventsSurvivingOptOutFileFromReplaying()
+    {
+        using var folder = new TemporaryFolder();
+        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+        var store = storePath(path);
+        Directory.CreateDirectory(store);
+        var now = DateTimeOffset.Parse("2026-11-10T12:00:00Z");
+
+        var revoked = queued(now, "Revoked Port");
+        var survivingFile = revoked.id.ToString("N") + ".json";
+        writeQueued(store, revoked);
+        await File.WriteAllTextAsync(Path.Combine(store, ".purged"), survivingFile, ct);
+
+        var deliveredStations = new List<string?>();
+        using var queue = outbox(
+            path,
+            EddnTransportTests.createTransport(async request =>
+            {
+                deliveredStations.Add(await readStationName(request));
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }),
+            () => now);
+        queue.setEnabled(true, discardPendingWhenDisabled: false);
+
+        Assert.Equal(0, queue.pendingCount);
+        Assert.False(File.Exists(Path.Combine(store, survivingFile)));
+        Assert.False(File.Exists(Path.Combine(store, ".purged")));
+
+        Assert.True(queue.enqueue(queued(now, "Fresh Port")));
+        await queue.processDue(ct);
+
+        Assert.Equal(["Fresh Port"], deliveredStations);
+    }
+
+    [Fact]
+    public async Task EnqueueDuringProcessingDrainStillTriggersDelivery()
+    {
+        using var folder = new TemporaryFolder();
+        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+        var now = DateTimeOffset.Parse("2026-11-10T12:00:00Z");
+        var delivered = new List<string?>();
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondDelivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var calls = 0;
+
+        using var queue = new EddnOutbox(
+            path,
+            EddnTransportTests.createTransport(async request =>
+            {
+                var call = Interlocked.Increment(ref calls);
+                var station = await readStationName(request);
+                lock (delivered) delivered.Add(station);
+                if (call == 1)
+                {
+                    firstEntered.TrySetResult();
+                    await releaseFirst.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+                }
+                else
+                {
+                    secondDelivered.TrySetResult();
+                }
+
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }),
+            log: _ => { },
+            utcNow: () => now,
+            automaticProcessing: true);
+
+        queue.setEnabled(true, discardPendingWhenDisabled: false, startProcessing: false);
+        Assert.True(queue.enqueue(queued(now, "First Port")));
+        await firstEntered.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        // Enqueue while processDue is already active and about to exit.
+        Assert.True(queue.enqueue(queued(now, "Second Port")));
+        releaseFirst.TrySetResult();
+
+        await secondDelivered.Task.WaitAsync(TimeSpan.FromSeconds(3), ct);
+        Assert.Equal(["First Port", "Second Port"], delivered);
+    }
+
+    [Fact]
     public void EnqueuePersistsOneIndependentFilePerMessage()
     {
         using var folder = new TemporaryFolder();

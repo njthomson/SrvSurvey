@@ -1169,7 +1169,7 @@ namespace SrvSurvey.game
                 // such as Outfitting, Shipyard and FCMaterials file notifications.
                 try
                 {
-                    this.eddnSession?.onJournalEntry(raw, this.captureEddnStatusSnapshot());
+                    this.eddnSession?.onJournalEntry(raw, this.status?.latestSnapshot);
                 }
                 catch (Exception ex)
                 {
@@ -1188,24 +1188,6 @@ namespace SrvSurvey.game
                 Game.log($"Exception processing event '{eventName}':\r\n{ex}");
                 FormErrorSubmit.Show(ex);
             }
-        }
-
-        private EddnStatusSnapshot? captureEddnStatusSnapshot()
-        {
-            var status = this.status;
-            if (status == null) return null;
-
-            DateTimeOffset? timestamp = status.timestamp == default
-                ? null
-                : status.timestamp.Kind == DateTimeKind.Local
-                    ? new DateTimeOffset(status.timestamp.ToUniversalTime())
-                    : new DateTimeOffset(DateTime.SpecifyKind(status.timestamp, DateTimeKind.Utc));
-            return new EddnStatusSnapshot(
-                timestamp,
-                status.BodyName,
-                status.hasLatLong,
-                status.Latitude,
-                status.Longitude);
         }
 
         private void onJournalEntry(JournalEntry entry) { /* ignore */ }

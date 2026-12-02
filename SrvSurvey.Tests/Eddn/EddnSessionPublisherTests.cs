@@ -56,6 +56,85 @@ public sealed class EddnSessionPublisherTests
     }
 
     [Fact]
+    public void ArrivalFssSignalsWrittenBeforeFsdJumpResolveWhenJumpArrives()
+    {
+        var sink = new RecordingSink();
+        using var session = createSession(sink, "Commander A", location("System A", 123));
+
+        // Departure signal for System A, then destination signal for System B before FSDJump.
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:00Z","event":"FSSSignalDiscovered","SystemAddress":123,"SignalName":"Departure Signal","SignalType":"FleetCarrier"}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:01Z","event":"FSSSignalDiscovered","SystemAddress":456,"SignalName":"Arrival Signal","SignalType":"FleetCarrier"}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:02Z","event":"Music","MusicTrack":"Exploration"}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:03Z","event":"FSDJump","StarSystem":"System B","SystemAddress":456,"StarPos":[7,8,9]}
+            """));
+
+        Assert.Equal(3, sink.messages.Count);
+
+        var departure = sink.messages[0].prepared.message;
+        Assert.Equal("System A", departure.Value<string>("StarSystem"));
+        Assert.Equal(123, departure.Value<long>("SystemAddress"));
+
+        var arrival = sink.messages[1].prepared.message;
+        Assert.Equal("FSSSignalDiscovered", arrival.Value<string>("event"));
+        Assert.Equal("System B", arrival.Value<string>("StarSystem"));
+        Assert.Equal(456, arrival.Value<long>("SystemAddress"));
+        Assert.Equal([7d, 8d, 9d], arrival["StarPos"]!.Values<double>());
+        Assert.Equal("Arrival Signal", arrival["signals"]![0]!["SignalName"]!.Value<string>());
+
+        var jump = sink.messages[2].prepared.message;
+        Assert.Equal("FSDJump", jump.Value<string>("event"));
+        Assert.Equal("System B", jump.Value<string>("StarSystem"));
+    }
+
+    [Fact]
+    public async Task MultiClientStartingDuringCompanionReadBlocksNavRoutePublication()
+    {
+        var sink = new RecordingSink();
+        var readerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseReader = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var session = new EddnSessionPublisher(
+            sink,
+            header("Commander A"),
+            Path.GetTempPath(),
+            location("System A", 123),
+            initialHorizons: true,
+            initialOdyssey: true,
+            log: _ => { },
+            companionReader: async (_, _, cancellationToken) =>
+            {
+                readerStarted.TrySetResult();
+                await releaseReader.Task.WaitAsync(cancellationToken);
+                return new EddnCompanionReadResult(
+                    JObject.Parse("""{"timestamp":"2026-11-10T12:00:05Z","event":"NavRoute","Route":[]}"""),
+                    null);
+            });
+
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:00Z","event":"NavRoute"}
+            """));
+        await readerStarted.Task.WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        // Simulate a second Elite client starting before the companion read completes.
+        sink.attributionSafe = false;
+        releaseReader.TrySetResult();
+        await session.waitForCompanionReadsAsync().WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        Assert.Empty(sink.messages);
+    }
+
+    [Fact]
     public void LeavingABodyClearsTrackedPlanetBeforeCarrierDocking()
     {
         var sink = new RecordingSink();
@@ -351,6 +430,7 @@ public sealed class EddnSessionPublisherTests
     {
         internal readonly List<(EddnPreparedMessage prepared, UploadPayloadHeader header)> messages = [];
         internal Action? lastOnRejected;
+        internal bool attributionSafe = true;
         private long generation = 1;
         private bool enabled = true;
 
@@ -363,6 +443,11 @@ public sealed class EddnSessionPublisherTests
         public bool isGenerationCurrent(long generation)
         {
             return enabled && this.generation == generation;
+        }
+
+        public bool verifyRuntimeAttribution(long expectedGeneration)
+        {
+            return attributionSafe && enabled && generation == expectedGeneration;
         }
 
         public bool tryEnqueue(
@@ -403,6 +488,8 @@ public sealed class EddnSessionPublisherTests
         }
 
         public bool isGenerationCurrent(long generation) => true;
+
+        public bool verifyRuntimeAttribution(long expectedGeneration) => true;
 
         public bool tryEnqueue(
             EddnPreparedMessage prepared,

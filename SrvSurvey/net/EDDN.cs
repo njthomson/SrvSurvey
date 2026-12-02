@@ -179,6 +179,18 @@ namespace SrvSurvey.net
             }
         }
 
+        bool IEddnSessionSink.verifyRuntimeAttribution(long expectedGeneration)
+        {
+            refreshRuntimeSafety();
+            lock (sync)
+            {
+                return !disposed
+                    && !publishingSuspended
+                    && sharingEnabled
+                    && ingestionGeneration == expectedGeneration;
+            }
+        }
+
         bool IEddnSessionSink.tryEnqueue(
             EddnPreparedMessage prepared,
             UploadPayloadHeader header,
@@ -319,21 +331,31 @@ namespace SrvSurvey.net
         {
             if (enabled)
             {
-                lock (sync)
-                {
-                    if (disposed || !sharingEnabled) return;
-                }
-
-                refreshRuntimeSafety();
+                bool draining;
                 bool isSuspended;
                 lock (sync)
                 {
-                    if (disposed || !sharingEnabled) return;
+                    if (!sharingEnabled) return;
+                    draining = disposed;
                     isSuspended = publishingSuspended;
                 }
 
+                if (!draining)
+                {
+                    refreshRuntimeSafety();
+                    lock (sync)
+                    {
+                        if (!sharingEnabled) return;
+                        draining = disposed;
+                        isSuspended = publishingSuspended;
+                    }
+                }
+
                 outbox.setSuspended(isSuspended);
-                outbox.setEnabled(true, discardPendingWhenDisabled: false);
+                outbox.setEnabled(
+                    true,
+                    discardPendingWhenDisabled: false,
+                    startProcessing: !draining);
             }
             else
             {
@@ -406,6 +428,8 @@ namespace SrvSurvey.net
         bool tryBeginIngestion(out long generation);
 
         bool isGenerationCurrent(long generation);
+
+        bool verifyRuntimeAttribution(long expectedGeneration);
 
         bool tryEnqueue(
             EddnPreparedMessage prepared,

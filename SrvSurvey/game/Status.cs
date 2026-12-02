@@ -1,5 +1,6 @@
 ﻿using Newtonsoft.Json;
 using SrvSurvey.game;
+using SrvSurvey.net;
 using SrvSurvey.plotters;
 using SrvSurvey.units;
 
@@ -46,6 +47,8 @@ namespace SrvSurvey
 
         /// <summary> The names of properties that changed when last reading the file </summary>
         [JsonIgnore] public HashSet<string> changed = new();
+        [JsonIgnore] private EddnStatusSnapshot? _latestSnapshot;
+        [JsonIgnore] internal EddnStatusSnapshot? latestSnapshot => Volatile.Read(ref _latestSnapshot);
 
         private FileSystemWatcher? fileWatcher;
         //private bool haveRead;
@@ -114,6 +117,21 @@ namespace SrvSurvey
 
                 // ... parse into tmp object ...
                 var obj = JsonConvert.DeserializeObject<Status>(json);
+                if (obj == null) return;
+
+                DateTimeOffset? snapshotTimestamp = obj.timestamp == default
+                    ? null
+                    : obj.timestamp.Kind == DateTimeKind.Local
+                        ? new DateTimeOffset(obj.timestamp.ToUniversalTime())
+                        : new DateTimeOffset(DateTime.SpecifyKind(obj.timestamp, DateTimeKind.Utc));
+                Volatile.Write(
+                    ref _latestSnapshot,
+                    new EddnStatusSnapshot(
+                        snapshotTimestamp,
+                        obj.BodyName,
+                        obj.hasLatLong,
+                        obj.Latitude,
+                        obj.Longitude));
 
                 /* TODO: This is not ready ... need a way to safely initialize the credit balance
                 // to help multi-boxing ... ignore changes if credits AND GuiFocus or fire-group change at the same time

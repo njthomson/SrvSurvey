@@ -42,8 +42,8 @@ never blocking the UI thread on disk or network I/O.
 ## EDDN policy and schemas
 
 - Uploads use EDDN's live upload endpoint (`https://eddn.edcd.io:4430/upload/`)
-  with production schema references (`testSchemasEnabled = false`), normalizing
-  any legacy `/test` suffixes before delivery.
+  with production schema references, normalizing any legacy `/test` suffixes
+  before delivery.
 - Supported journal schemas: `journal/1` (`Docked`, `FSDJump`, `CarrierJump`,
   `Scan`, `Location`, `SAASignalsFound`), `codexentry/1`, `scanorganic/1`
   (`Log`/`Sample` only, with verified body match and exact event-time `Status`

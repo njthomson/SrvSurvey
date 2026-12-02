@@ -23,9 +23,10 @@ namespace SrvSurvey.net
         private static readonly TimeSpan defaultSuccessLogInterval = TimeSpan.FromMinutes(15);
         private const int defaultMaximumPendingMessages = 4096;
         private const long defaultMaximumStoreBytes = 64L * 1024 * 1024;
+        private const string purgeMarkerFilename = ".purged";
 
-        private readonly string filepath;
         private readonly string storeFolder;
+        private readonly string purgeMarkerPath;
         private readonly string ownershipPath;
         private readonly EddnTransport transport;
         private readonly Action<string> log;
@@ -36,6 +37,7 @@ namespace SrvSurvey.net
         private readonly long maximumStoreBytes;
         private readonly SuccessLogAggregator successLogs;
         private readonly Lock sync = new();
+        private readonly Lock timerSync = new();
         private readonly SemaphoreSlim processing = new(1, 1);
         private readonly System.Threading.Timer timer;
         private readonly CancellationTokenSource shutdown = new();
@@ -44,10 +46,12 @@ namespace SrvSurvey.net
         private readonly Dictionary<Guid, long> persistedBytes = [];
         private readonly HashSet<Guid> loadCycleIds = [];
         private long storeBytes;
+        private long scheduleVersion;
         private int cachedPendingCount;
         private FileStream? ownershipLease;
         private bool enabled;
         private bool suspended;
+        private bool wakeRequested;
         private bool loadingTruncated;
         private bool ownershipWarningReported;
         private volatile bool disposed;
@@ -84,8 +88,8 @@ namespace SrvSurvey.net
             if (maximumStoreBytes <= 0)
                 throw new ArgumentOutOfRangeException(nameof(maximumStoreBytes));
 
-            this.filepath = filepath;
             storeFolder = filepath + ".d";
+            purgeMarkerPath = Path.Combine(storeFolder, purgeMarkerFilename);
             ownershipPath = getOwnershipPath(filepath);
             this.transport = transport;
             this.log = log ?? (message => Game.log(message));
@@ -114,7 +118,10 @@ namespace SrvSurvey.net
             }
         }
 
-        internal void setEnabled(bool value, bool discardPendingWhenDisabled)
+        internal void setEnabled(
+            bool value,
+            bool discardPendingWhenDisabled,
+            bool startProcessing = true)
         {
             string? persistenceLog = null;
             string? sharingLog = null;
@@ -122,6 +129,7 @@ namespace SrvSurvey.net
             List<string> ownershipLogs = [];
             TimeSpan? scheduleDelay = null;
             var shouldStopTimer = false;
+            long version = 0;
             lock (sync)
             {
                 if (disposed) return;
@@ -141,6 +149,7 @@ namespace SrvSurvey.net
                 enabled = value;
                 if (!enabled)
                 {
+                    wakeRequested = false;
                     cancellation = replaceActivityCancellationLocked();
                     if (discardPendingWhenDisabled
                         && ownershipLease is not null
@@ -149,7 +158,7 @@ namespace SrvSurvey.net
                         var count = pending.Count;
                         var includedUnloadedFiles = loadingTruncated;
                         clearPendingStateLocked();
-                        persistenceLog = deleteStore();
+                        persistenceLog = deleteStore(recordPurgeOnFailure: true);
                         if (count > 0 || includedUnloadedFiles)
                         {
                             sharingLog = includedUnloadedFiles
@@ -159,26 +168,33 @@ namespace SrvSurvey.net
                     }
 
                     shouldStopTimer = true;
+                    version = nextScheduleVersionLocked();
                 }
-                else if (suspended)
+                else if (suspended || !startProcessing)
                 {
+                    wakeRequested = false;
                     shouldStopTimer = true;
+                    version = nextScheduleVersionLocked();
                 }
                 else if (ownershipLease is null)
                 {
+                    wakeRequested = true;
                     scheduleDelay = ownershipRetryDelay;
+                    version = nextScheduleVersionLocked();
                 }
                 else if (changed || acquiredOwnership)
                 {
+                    wakeRequested = true;
                     scheduleDelay = startupDelay;
+                    version = nextScheduleVersionLocked();
                 }
             }
 
             cancelAndDispose(cancellation);
             if (shouldStopTimer)
-                stopTimer();
+                stopTimer(version);
             else if (scheduleDelay.HasValue)
-                schedule(scheduleDelay.Value);
+                schedule(scheduleDelay.Value, version);
 
             if (!value) releaseOwnershipIfIdle();
             writeLogs(ownershipLogs);
@@ -192,30 +208,41 @@ namespace SrvSurvey.net
             List<string> ownershipLogs = [];
             TimeSpan? scheduleDelay = null;
             var shouldStopTimer = false;
+            long version = 0;
             lock (sync)
             {
                 if (disposed || suspended == value) return;
                 suspended = value;
                 if (suspended)
                 {
+                    wakeRequested = false;
                     cancellation = replaceActivityCancellationLocked();
                     shouldStopTimer = true;
+                    version = nextScheduleVersionLocked();
                 }
                 else if (enabled)
                 {
                     tryAcquireOwnershipLocked(ownershipLogs);
                     if (ownershipLease is null)
+                    {
+                        wakeRequested = true;
                         scheduleDelay = ownershipRetryDelay;
+                        version = nextScheduleVersionLocked();
+                    }
                     else if (pending.Count > 0)
+                    {
+                        wakeRequested = true;
                         scheduleDelay = TimeSpan.Zero;
+                        version = nextScheduleVersionLocked();
+                    }
                 }
             }
 
             cancelAndDispose(cancellation);
             if (shouldStopTimer)
-                stopTimer();
+                stopTimer(version);
             else if (scheduleDelay.HasValue)
-                schedule(scheduleDelay.Value);
+                schedule(scheduleDelay.Value, version);
 
             writeLogs(ownershipLogs);
         }
@@ -226,6 +253,7 @@ namespace SrvSurvey.net
             string? persistenceLog = null;
             var queued = false;
             var shouldSchedule = false;
+            long version = 0;
             lock (sync)
             {
                 if (!enabled
@@ -252,7 +280,12 @@ namespace SrvSurvey.net
                     {
                         Volatile.Write(ref cachedPendingCount, pending.Count);
                         queued = true;
-                        shouldSchedule = !suspended;
+                        if (!suspended)
+                        {
+                            wakeRequested = true;
+                            shouldSchedule = true;
+                            version = nextScheduleVersionLocked();
+                        }
                     }
                 }
             }
@@ -260,13 +293,14 @@ namespace SrvSurvey.net
             writeLog(persistenceLog);
             if (!queued) return false;
 
-            if (shouldSchedule) schedule(TimeSpan.Zero);
+            if (shouldSchedule) schedule(TimeSpan.Zero, version);
             return true;
         }
 
         internal async Task processDue(CancellationToken cancellationToken = default)
         {
             if (!await processing.WaitAsync(0, cancellationToken).ConfigureAwait(false)) return;
+            var retrigger = false;
             try
             {
                 if (!ensureOwnershipForProcessing()) return;
@@ -279,12 +313,13 @@ namespace SrvSurvey.net
                         cancellationToken,
                         out var next,
                         out var combined,
-                        out var nextDelay))
+                        out var nextDelay,
+                        out var version))
                     {
                         if (nextDelay.HasValue)
-                            schedule(nextDelay.Value);
+                            schedule(nextDelay.Value, version);
                         else
-                            stopTimer();
+                            stopTimer(version);
                         return;
                     }
 
@@ -316,11 +351,12 @@ namespace SrvSurvey.net
                             result,
                             failure,
                             out var outcomeDelay,
-                            out var stopAfterOutcome);
+                            out var stopAfterOutcome,
+                            out var outcomeVersion);
                         if (stopAfterOutcome)
-                            stopTimer();
+                            stopTimer(outcomeVersion);
                         else if (outcomeDelay.HasValue)
-                            schedule(outcomeDelay.Value);
+                            schedule(outcomeDelay.Value, outcomeVersion);
 
                         if (!continueLoop) return;
 
@@ -339,20 +375,19 @@ namespace SrvSurvey.net
             finally
             {
                 releaseOwnershipIfInactive();
-                processing.Release();
-            }
-        }
+                lock (sync)
+                {
+                    retrigger = wakeRequested
+                        && enabled
+                        && !suspended
+                        && !disposed
+                        && automaticProcessing
+                        && ownershipLease is not null;
+                }
 
-        internal void clear()
-        {
-            string? persistenceLog;
-            lock (sync)
-            {
-                if (ownershipLease is null) return;
-                clearPendingStateLocked();
-                persistenceLog = deleteStore();
+                processing.Release();
+                if (retrigger) triggerProcessing();
             }
-            writeLog(persistenceLog);
         }
 
         public void Dispose()
@@ -364,12 +399,14 @@ namespace SrvSurvey.net
                 disposed = true;
                 enabled = false;
                 suspended = true;
+                wakeRequested = false;
                 cancellation = replaceActivityCancellationLocked();
             }
 
             cancelAndDispose(cancellation);
             shutdown.Cancel();
-            timer.Dispose();
+            lock (timerSync)
+                timer.Dispose();
 
             if (processing.Wait(0))
             {
@@ -392,6 +429,7 @@ namespace SrvSurvey.net
             List<string> ownershipLogs = [];
             var hasOwnership = false;
             var retryLater = false;
+            long version = 0;
             lock (sync)
             {
                 if (!enabled || suspended || disposed) return false;
@@ -399,11 +437,16 @@ namespace SrvSurvey.net
                     tryAcquireOwnershipLocked(ownershipLogs);
 
                 hasOwnership = ownershipLease is not null;
-                retryLater = !hasOwnership;
+                if (!hasOwnership)
+                {
+                    wakeRequested = false;
+                    retryLater = true;
+                    version = nextScheduleVersionLocked();
+                }
             }
 
             writeLogs(ownershipLogs);
-            if (retryLater) schedule(ownershipRetryDelay);
+            if (retryLater) schedule(ownershipRetryDelay, version);
             return hasOwnership;
         }
 
@@ -423,15 +466,18 @@ namespace SrvSurvey.net
             if (mayUpload) return true;
 
             var reschedule = false;
+            long version = 0;
             lock (sync)
             {
+                wakeRequested = false;
                 reschedule = enabled
                     && !suspended
                     && !disposed
                     && ownershipLease is not null;
+                if (reschedule) version = nextScheduleVersionLocked();
             }
 
-            if (reschedule) schedule(startupDelay);
+            if (reschedule) schedule(startupDelay, version);
             return false;
         }
 
@@ -439,18 +485,22 @@ namespace SrvSurvey.net
             CancellationToken cancellationToken,
             out EddnQueuedMessage? next,
             out CancellationTokenSource? combined,
-            out TimeSpan? nextDelay)
+            out TimeSpan? nextDelay,
+            out long version)
         {
             next = null;
             combined = null;
             nextDelay = null;
+            version = 0;
             lock (sync)
             {
+                wakeRequested = false;
                 if (!enabled
                     || suspended
                     || disposed
                     || ownershipLease is null)
                 {
+                    version = nextScheduleVersionLocked();
                     return false;
                 }
 
@@ -460,6 +510,7 @@ namespace SrvSurvey.net
                 {
                     next = null;
                     nextDelay = computeNextDelayLocked(now);
+                    version = nextScheduleVersionLocked();
                     return false;
                 }
 
@@ -476,10 +527,12 @@ namespace SrvSurvey.net
             EddnUploadResult? result,
             Exception? failure,
             out TimeSpan? nextDelay,
-            out bool shouldStopTimer)
+            out bool shouldStopTimer,
+            out long version)
         {
             nextDelay = null;
             shouldStopTimer = false;
+            version = 0;
             var retry = failure != null || result?.isRetryable == true;
             string? persistenceLog = null;
             string? resultLog = null;
@@ -505,6 +558,7 @@ namespace SrvSurvey.net
                     resultLog = $"EDDN upload for {eventName(next)} will retry after {retryAt:u}: {singleLine(detail)}";
                     nextDelay = computeNextDelayLocked(utcNow());
                     shouldStopTimer = !nextDelay.HasValue;
+                    version = nextScheduleVersionLocked();
                 }
                 else
                 {
@@ -520,7 +574,7 @@ namespace SrvSurvey.net
                         }
                         else
                         {
-                            persistenceLog ??= deleteStore();
+                            persistenceLog ??= deleteStore(recordPurgeOnFailure: false);
                         }
                     }
 
@@ -557,17 +611,42 @@ namespace SrvSurvey.net
                 TaskScheduler.Default);
         }
 
-        private void schedule(TimeSpan delay)
+        private long nextScheduleVersionLocked()
+        {
+            return Interlocked.Increment(ref scheduleVersion);
+        }
+
+        private void schedule(TimeSpan delay, long expectedVersion)
         {
             if (disposed || !automaticProcessing) return;
             if (delay < TimeSpan.Zero) delay = TimeSpan.Zero;
-            try
+            lock (timerSync)
             {
-                timer.Change(delay, Timeout.InfiniteTimeSpan);
+                if (disposed || Volatile.Read(ref scheduleVersion) != expectedVersion) return;
+                try
+                {
+                    timer.Change(delay, Timeout.InfiniteTimeSpan);
+                }
+                catch (ObjectDisposedException) when (disposed)
+                {
+                    // Dispose won the race after the check above.
+                }
             }
-            catch (ObjectDisposedException) when (disposed)
+        }
+
+        private void stopTimer(long expectedVersion)
+        {
+            lock (timerSync)
             {
-                // Dispose won the race after the check above.
+                if (disposed || Volatile.Read(ref scheduleVersion) != expectedVersion) return;
+                try
+                {
+                    timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+                }
+                catch (ObjectDisposedException) when (disposed)
+                {
+                    // Dispose won the race after the caller checked the queue state.
+                }
             }
         }
 
@@ -614,27 +693,31 @@ namespace SrvSurvey.net
                 .ToList();
         }
 
-        private void stopTimer()
-        {
-            try
-            {
-                timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-            }
-            catch (ObjectDisposedException) when (disposed)
-            {
-                // Dispose won the race after the caller checked the queue state.
-            }
-        }
-
         private List<EddnQueuedMessage> loadMessageFiles(
             List<string> messages,
             HashSet<Guid> ids)
         {
             if (!Directory.Exists(storeFolder)) return [];
-            List<(EddnQueuedMessage item, long length)> candidates = [];
+
+            var purgedFiles = loadPurgedFileNames();
+            var remainingPurged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            // Keep only the oldest maximumPendingMessages entries in memory while scanning.
+            var oldestHeap = new PriorityQueue<(EddnQueuedMessage item, long length), DateTimeOffset>(
+                Comparer<DateTimeOffset>.Create((a, b) => b.CompareTo(a)));
             var seenIds = new HashSet<Guid>(ids);
+            var hitMessageLimit = false;
+
             foreach (var path in Directory.EnumerateFiles(storeFolder, "*.json"))
             {
+                var filename = Path.GetFileName(path);
+                if (purgedFiles.Contains(filename))
+                {
+                    if (!tryDeleteFile(path))
+                        remainingPurged.Add(filename);
+                    continue;
+                }
+
                 try
                 {
                     var length = new FileInfo(path).Length;
@@ -647,7 +730,19 @@ namespace SrvSurvey.net
                     if (!isValid(item) || !seenIds.Add(item!.id))
                         throw new InvalidDataException("the queue contained an invalid or duplicate entry");
 
-                    candidates.Add((item, length));
+                    if (oldestHeap.Count < maximumPendingMessages)
+                    {
+                        oldestHeap.Enqueue((item, length), item.created);
+                    }
+                    else
+                    {
+                        hitMessageLimit = true;
+                        if (oldestHeap.TryPeek(out var newestKept, out _)
+                            && item.created < newestKept.item.created)
+                        {
+                            oldestHeap.DequeueEnqueue((item, length), item.created);
+                        }
+                    }
                 }
                 catch (Exception ex) when (
                     ex is IOException
@@ -660,17 +755,16 @@ namespace SrvSurvey.net
                 }
             }
 
+            if (purgedFiles.Count > 0)
+                updatePurgeMarker(remainingPurged);
+
+            List<(EddnQueuedMessage item, long length)> candidates = [];
+            while (oldestHeap.TryDequeue(out var entry, out _))
+                candidates.Add(entry);
+
             List<EddnQueuedMessage> loaded = [];
             foreach (var candidate in candidates.OrderBy(candidate => candidate.item.created))
             {
-                if (loaded.Count >= maximumPendingMessages)
-                {
-                    loadingTruncated = true;
-                    messages.Add(
-                        $"EDDN stopped loading pending uploads after reaching the {maximumPendingMessages:N0}-message limit; remaining files were left unchanged.");
-                    break;
-                }
-
                 if (candidate.length > maximumStoreBytes - storeBytes)
                 {
                     loadingTruncated = true;
@@ -682,6 +776,13 @@ namespace SrvSurvey.net
                 loaded.Add(candidate.item);
                 persistedBytes[candidate.item.id] = candidate.length;
                 storeBytes += candidate.length;
+            }
+
+            if (hitMessageLimit)
+            {
+                loadingTruncated = true;
+                messages.Add(
+                    $"EDDN stopped loading pending uploads after reaching the {maximumPendingMessages:N0}-message limit; remaining files were left unchanged.");
             }
 
             return loaded;
@@ -747,20 +848,124 @@ namespace SrvSurvey.net
             }
         }
 
-        private string? deleteStore()
+        private string? deleteStore(bool recordPurgeOnFailure)
         {
+            string? firstError = null;
+            HashSet<string> survivingJson = new(StringComparer.OrdinalIgnoreCase);
+
+            if (Directory.Exists(storeFolder))
+            {
+                // Delete files individually first so one locked file never blocks deleting the rest.
+                foreach (var path in Directory.EnumerateFiles(storeFolder))
+                {
+                    var filename = Path.GetFileName(path);
+                    if (filename.Equals(purgeMarkerFilename, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    try
+                    {
+                        File.Delete(path);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        firstError ??= ex.Message;
+                        if (filename.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                            survivingJson.Add(filename);
+                    }
+                }
+
+                if (survivingJson.Count == 0)
+                {
+                    try
+                    {
+                        Directory.Delete(storeFolder, recursive: true);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        firstError ??= ex.Message;
+                    }
+                }
+                else if (recordPurgeOnFailure)
+                {
+                    var existingPurged = loadPurgedFileNames();
+                    existingPurged.UnionWith(survivingJson);
+                    updatePurgeMarker(existingPurged);
+                }
+            }
+
+            persistedBytes.Clear();
+            loadCycleIds.Clear();
+            storeBytes = 0;
+            loadingTruncated = false;
+
+            return firstError == null
+                ? null
+                : $"EDDN could not remove its local queue cleanly: {firstError}";
+        }
+
+        private HashSet<string> loadPurgedFileNames()
+        {
+            var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!File.Exists(purgeMarkerPath)) return result;
             try
             {
-                if (Directory.Exists(storeFolder)) Directory.Delete(storeFolder, recursive: true);
-                persistedBytes.Clear();
-                loadCycleIds.Clear();
-                storeBytes = 0;
-                loadingTruncated = false;
-                return null;
+                foreach (var line in File.ReadAllLines(purgeMarkerPath))
+                {
+                    if (!string.IsNullOrWhiteSpace(line))
+                        result.Add(line.Trim());
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                return $"EDDN could not remove its empty queue: {ex.Message}";
+                // If unreadable, proceed without blocking unrelated queue files.
+            }
+
+            return result;
+        }
+
+        private void updatePurgeMarker(HashSet<string> filenames)
+        {
+            try
+            {
+                if (filenames.Count == 0)
+                {
+                    if (File.Exists(purgeMarkerPath)) File.Delete(purgeMarkerPath);
+                    return;
+                }
+
+                Directory.CreateDirectory(storeFolder);
+                var temporary = purgeMarkerPath + ".tmp";
+                var bytes = Encoding.UTF8.GetBytes(string.Join('\n', filenames));
+                using (var file = new FileStream(
+                    temporary,
+                    FileMode.Create,
+                    FileAccess.Write,
+                    FileShare.None,
+                    4096,
+                    FileOptions.WriteThrough))
+                {
+                    file.Write(bytes, 0, bytes.Length);
+                    file.Flush(flushToDisk: true);
+                }
+
+                File.Move(temporary, purgeMarkerPath, true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Best-effort revocation marker update.
+            }
+        }
+
+        private static bool tryDeleteFile(string path)
+        {
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return false;
             }
         }
 
@@ -908,6 +1113,8 @@ namespace SrvSurvey.net
 
         private static bool isValid(EddnQueuedMessage? message)
         {
+            // Companion schemas (commodity/3, outfitting/2-3, shipyard/2) omit "event"
+            // from their wire body; validate the envelope and universal timestamp instead.
             return message is not null
                 && message.id != Guid.Empty
                 && message.created != default
@@ -919,9 +1126,9 @@ namespace SrvSurvey.net
                     StringComparison.Ordinal)
                 && message.header is not null
                 && !string.IsNullOrWhiteSpace(message.header.uploaderID)
-                && message.message is not null
+                && message.message is { Count: > 0 }
                 && !string.IsNullOrWhiteSpace(
-                    message.message.Value<string>("event"));
+                    message.message.Value<string>("timestamp"));
         }
 
         private static string getOwnershipPath(string filepath)

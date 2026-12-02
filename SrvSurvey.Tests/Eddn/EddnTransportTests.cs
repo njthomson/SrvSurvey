@@ -76,19 +76,40 @@ public sealed class EddnTransportTests
     }
 
     [Theory]
-    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1", false, "https://eddn.edcd.io/schemas/dockinggranted/1")]
-    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test", false, "https://eddn.edcd.io/schemas/dockinggranted/1")]
-    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test/test", false, "https://eddn.edcd.io/schemas/dockinggranted/1")]
-    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1", true, "https://eddn.edcd.io/schemas/dockinggranted/1/test")]
-    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test", true, "https://eddn.edcd.io/schemas/dockinggranted/1/test")]
-    public void SchemaPolicyNormalizesLiveAndTestReferences(
+    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1", "https://eddn.edcd.io/schemas/dockinggranted/1")]
+    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test", "https://eddn.edcd.io/schemas/dockinggranted/1")]
+    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test/test", "https://eddn.edcd.io/schemas/dockinggranted/1")]
+    [InlineData("  https://eddn.edcd.io/schemas/dockinggranted/1/test  ", "https://eddn.edcd.io/schemas/dockinggranted/1")]
+    public void SchemaPolicyNormalizesLiveAndLegacyTestReferences(
         string schemaRef,
-        bool useTestSchemas,
         string expected)
     {
         Assert.Equal(
             expected,
-            EddnTransport.applySchemaPolicy(schemaRef, useTestSchemas));
+            EddnTransport.normalizeSchemaReference(schemaRef));
+    }
+
+    [Fact]
+    public async Task StalledErrorResponseBodyTimesOutUnderRequestDeadline()
+    {
+        using var client = new HttpClient(new StubHandler(_ => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.BadGateway)
+            {
+                Content = new StreamContent(new StallingStream()),
+            })))
+        {
+            Timeout = TimeSpan.FromMilliseconds(50),
+        };
+        using var transport = new EddnTransport(
+            client,
+            new Uri("https://live.example.test/upload/"));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            transport.upload(
+                message(),
+                "https://eddn.edcd.io/schemas/dockinggranted/1",
+                header(),
+                ct));
     }
 
     [Fact]
@@ -258,6 +279,32 @@ public sealed class EddnTransportTests
             CancellationToken cancellationToken)
         {
             return response(request);
+        }
+    }
+
+    private sealed class StallingStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
         }
     }
 }

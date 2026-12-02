@@ -12,8 +12,8 @@ namespace SrvSurvey.net
         internal const int MaximumPayloadBytes = 1024 * 1024;
         internal const int MaximumUncompressedPayloadBytes = 10 * 1024 * 1024;
         internal const int MaximumResponseDetailBytes = 2048;
-        internal const bool testSchemasEnabled = false;
 
+        private static readonly TimeSpan defaultRequestTimeout = TimeSpan.FromSeconds(20);
         private static readonly Uri defaultEndpoint =
             new("https://eddn.edcd.io:4430/upload/");
 
@@ -57,18 +57,11 @@ namespace SrvSurvey.net
 
         internal static string normalizeSchemaReference(string schemaRef)
         {
-            return applySchemaPolicy(schemaRef, testSchemasEnabled);
-        }
-
-        internal static string applySchemaPolicy(
-            string schemaRef,
-            bool useTestSchemas)
-        {
             ArgumentException.ThrowIfNullOrWhiteSpace(schemaRef);
             var liveSchemaRef = schemaRef.Trim();
             while (liveSchemaRef.EndsWith("/test", StringComparison.Ordinal))
                 liveSchemaRef = liveSchemaRef[..^"/test".Length];
-            return useTestSchemas ? liveSchemaRef + "/test" : liveSchemaRef;
+            return liveSchemaRef;
         }
 
         internal async Task<EddnUploadResult> upload(
@@ -123,13 +116,20 @@ namespace SrvSurvey.net
             };
             request.Content.Headers.ContentEncoding.Add("gzip");
 
+            // Apply one deadline across both headers and bounded error-body reading.
+            var timeout = client.Timeout > TimeSpan.Zero && client.Timeout < Timeout.InfiniteTimeSpan
+                ? client.Timeout
+                : defaultRequestTimeout;
+            using var requestDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            requestDeadline.CancelAfter(timeout);
+
             using var response = await client.SendAsync(
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken).ConfigureAwait(false);
+                requestDeadline.Token).ConfigureAwait(false);
             var detail = response.IsSuccessStatusCode
                 ? string.Empty
-                : await readBoundedResponse(response.Content, cancellationToken).ConfigureAwait(false);
+                : await readBoundedResponse(response.Content, requestDeadline.Token).ConfigureAwait(false);
 
             return new EddnUploadResult(
                 queued.schemaRef,
@@ -151,7 +151,7 @@ namespace SrvSurvey.net
         {
             var client = new HttpClient
             {
-                Timeout = TimeSpan.FromSeconds(20),
+                Timeout = defaultRequestTimeout,
             };
             client.DefaultRequestHeaders.UserAgent.ParseAdd(userAgent);
             return client;

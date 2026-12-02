@@ -128,11 +128,11 @@ namespace SrvSurvey.net
             {
                 if (disposed || !accepting) return;
 
-                if (eventName != "FSSSignalDiscovered" && pendingSignals.Count > 0)
-                    batch = takeSignalBatchLocked();
-
                 var eventTimestamp = EddnMessageSanitizer.getEventTimestamp(raw);
                 var eventLocation = EddnMessageSanitizer.getLocation(raw);
+                if (eventName != "FSSSignalDiscovered" && pendingSignals.Count > 0)
+                    batch = takeOrResolveSignalBatchLocked(eventLocation);
+
                 if (eventLocation != null)
                 {
                     if (location?.systemAddress != eventLocation.systemAddress
@@ -171,7 +171,7 @@ namespace SrvSurvey.net
 
             if (eventName == "FSSSignalDiscovered")
             {
-                collectSignal(raw, context, suppressForCrew);
+                collectSignal(raw, context, suppressForCrew, sessionToken);
                 return;
             }
 
@@ -209,19 +209,6 @@ namespace SrvSurvey.net
             }
         }
 
-        internal void cancelPendingReads()
-        {
-            CancellationTokenSource? previous;
-            lock (companionSync)
-            {
-                if (disposed) return;
-                previous = companionActivity;
-                companionActivity = new CancellationTokenSource();
-            }
-
-            cancelAndDispose(previous);
-        }
-
         internal Task waitForCompanionReadsAsync()
         {
             Task[] active;
@@ -235,14 +222,16 @@ namespace SrvSurvey.net
             EddnMessageContext context,
             long generation)
         {
-            CancellationTokenSource? linked;
             lock (companionSync)
             {
                 if (disposed || !accepting) return;
-                linked = CancellationTokenSource.CreateLinkedTokenSource(
+                var linked = CancellationTokenSource.CreateLinkedTokenSource(
                     disposal.Token,
                     companionActivity.Token);
-                var task = processCompanionFile(journalEvent, context, generation, linked);
+                // Dispatch off the journal callback thread so even File.Exists / FileStream open never block UI.
+                var task = Task.Run(
+                    () => processCompanionFile(journalEvent, context, generation, linked),
+                    CancellationToken.None);
                 if (!task.IsCompleted)
                 {
                     companionTasks.Add(task);
@@ -267,7 +256,8 @@ namespace SrvSurvey.net
         private void collectSignal(
             JObject raw,
             EddnMessageContext context,
-            bool suppressForCrew)
+            bool suppressForCrew,
+            CancellationToken sessionToken)
         {
             if (suppressForCrew || !sink.tryBeginIngestion(out var generation))
             {
@@ -275,14 +265,32 @@ namespace SrvSurvey.net
                 return;
             }
 
+            var signalAddress = raw.Value<long?>("SystemAddress");
+            if (signalAddress is not > 0) return;
+
+            SignalBatch? previousBatch = null;
             lock (sync)
             {
                 if (disposed || !accepting) return;
-                if (pendingSignalContext == null || pendingSignalContext.generation != generation)
+
+                if (pendingSignalContext != null
+                    && (pendingSignalContext.generation != generation
+                        || pendingSignalContext.systemAddress != signalAddress.Value))
                 {
-                    pendingSignals.Clear();
+                    if (pendingSignalContext.location != null)
+                        previousBatch = takeSignalBatchLocked();
+                    else
+                        clearSignalsLocked();
+                }
+
+                if (pendingSignalContext == null)
+                {
+                    var matchingLocation = location?.systemAddress == signalAddress.Value
+                        ? location
+                        : null;
                     pendingSignalContext = new EddnSignalBatchContext(
-                        location,
+                        signalAddress.Value,
+                        matchingLocation,
                         context.horizons,
                         context.odyssey,
                         generation);
@@ -290,6 +298,9 @@ namespace SrvSurvey.net
 
                 pendingSignals.Add(new JObject(raw));
             }
+
+            if (previousBatch != null)
+                publishSignalBatch(previousBatch, sessionToken);
         }
 
         private void publishSignalBatch(
@@ -331,6 +342,9 @@ namespace SrvSurvey.net
             var cancellationToken = linked.Token;
             try
             {
+                if (!sink.verifyRuntimeAttribution(generation))
+                    return;
+
                 var read = await companionReader(
                     journalFolder,
                     journalEvent,
@@ -343,6 +357,9 @@ namespace SrvSurvey.net
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
+                if (!sink.verifyRuntimeAttribution(generation))
+                    return;
+
                 if (!EddnMessageSanitizer.tryBuildCompanion(
                     read.content!,
                     context,
@@ -504,37 +521,59 @@ namespace SrvSurvey.net
             }
         }
 
+        private SignalBatch? takeOrResolveSignalBatchLocked(EddnLocationContext? eventLocation)
+        {
+            if (pendingSignals.Count == 0 || pendingSignalContext == null) return null;
+
+            // Signals already bound to a known system flush immediately with that origin context.
+            if (pendingSignalContext.location != null)
+                return takeSignalBatchLocked();
+
+            // Unresolved destination signals written ahead of FSDJump wait for the arrival event.
+            if (eventLocation == null) return null;
+
+            if (pendingSignalContext.systemAddress == eventLocation.systemAddress)
+            {
+                pendingSignalContext = pendingSignalContext with { location = eventLocation };
+                return takeSignalBatchLocked();
+            }
+
+            // A different system arrived; discard the unmatched unresolved signals.
+            clearSignalsLocked();
+            return null;
+        }
+
         private SignalBatch? takeSignalBatchLocked()
         {
             if (pendingSignals.Count == 0 || pendingSignalContext == null) return null;
             var batch = new SignalBatch(
                 pendingSignals.Select(signal => new JObject(signal)).ToArray(),
                 pendingSignalContext);
-            pendingSignals.Clear();
-            pendingSignalContext = null;
+            clearSignalsLocked();
             return batch;
         }
 
         private void clearSignals()
         {
-            lock (sync)
-            {
-                pendingSignals.Clear();
-                pendingSignalContext = null;
-            }
+            lock (sync) clearSignalsLocked();
+        }
+
+        private void clearSignalsLocked()
+        {
+            pendingSignals.Clear();
+            pendingSignalContext = null;
         }
 
         private void stopForCommanderChange(string eventCommander)
         {
-            CancellationTokenSource? previousActivity = null;
+            CancellationTokenSource? previousActivity;
             lock (enqueueSync)
             {
                 lock (sync)
                 {
                     if (disposed || !accepting) return;
                     accepting = false;
-                    pendingSignals.Clear();
-                    pendingSignalContext = null;
+                    clearSignalsLocked();
                     stationSignatures.Clear();
                 }
 
@@ -553,6 +592,7 @@ namespace SrvSurvey.net
             {
                 // Dispose won the race while stopping for a commander change.
             }
+
             cancelAndDispose(previousActivity);
 
             writeLog(
@@ -572,7 +612,10 @@ namespace SrvSurvey.net
                 {
                     disposed = true;
                     accepting = false;
-                    batch = takeSignalBatchLocked();
+                    batch = pendingSignalContext?.location != null
+                        ? takeSignalBatchLocked()
+                        : null;
+                    clearSignalsLocked();
                     stationSignatures.Clear();
                 }
 
@@ -588,7 +631,6 @@ namespace SrvSurvey.net
             if (batch != null)
                 publishSignalBatch(batch, CancellationToken.None, allowDisposedBatch: true);
 
-            // Wait briefly only if companion tasks already settled; never block the UI thread on I/O.
             Task? activeReads;
             lock (companionSync)
                 activeReads = companionTasks.Count > 0 ? Task.WhenAll(companionTasks) : null;
@@ -639,6 +681,7 @@ namespace SrvSurvey.net
         }
 
         private sealed record EddnSignalBatchContext(
+            long systemAddress,
             EddnLocationContext? location,
             bool? isHorizons,
             bool? isOdyssey,
