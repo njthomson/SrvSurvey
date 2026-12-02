@@ -492,6 +492,7 @@ namespace SrvSurvey.net
             combined = null;
             nextDelay = null;
             version = 0;
+            List<string> logs = [];
             lock (sync)
             {
                 wakeRequested = false;
@@ -505,21 +506,33 @@ namespace SrvSurvey.net
                 }
 
                 var now = utcNow();
-                next = nextDueLocked(now);
-                if (next == null || next.nextAttempt > now)
+                while (true)
                 {
-                    next = null;
-                    nextDelay = computeNextDelayLocked(now);
-                    version = nextScheduleVersionLocked();
-                    return false;
-                }
+                    var candidate = nextDueLocked(now);
+                    if (candidate == null)
+                    {
+                        nextDelay = computeNextDelayLocked(now);
+                        version = nextScheduleVersionLocked();
+                        break;
+                    }
 
-                combined = CancellationTokenSource.CreateLinkedTokenSource(
-                    shutdown.Token,
-                    activityCancellation.Token,
-                    cancellationToken);
-                return true;
+                    if (!isExpiredTimelyStationMessage(candidate, now))
+                    {
+                        next = candidate;
+                        combined = CancellationTokenSource.CreateLinkedTokenSource(
+                            shutdown.Token,
+                            activityCancellation.Token,
+                            cancellationToken);
+                        break;
+                    }
+
+                    removePendingLocked(candidate, logs);
+                    logs.Add($"EDDN dropped stale {eventName(candidate)} snapshot without uploading.");
+                }
             }
+
+            writeLogs(logs);
+            return next != null;
         }
 
         private bool applyUploadOutcome(
@@ -534,9 +547,7 @@ namespace SrvSurvey.net
             shouldStopTimer = false;
             version = 0;
             var retry = failure != null || result?.isRetryable == true;
-            string? persistenceLog = null;
-            string? resultLog = null;
-            List<string> reloadLogs = [];
+            List<string> logs = [];
             lock (sync)
             {
                 if (!enabled || suspended || disposed)
@@ -550,37 +561,24 @@ namespace SrvSurvey.net
                     next.attempts++;
                     var retryAt = utcNow() + getRetryDelay(next.attempts);
                     next.nextAttempt = retryAt;
-                    persistMessage(next, out persistenceLog);
+                    persistMessage(next, out var persistenceLog);
+                    if (persistenceLog != null) logs.Add(persistenceLog);
                     var detail = failure?.Message
                         ?? result?.responseDetail
                         ?? result?.reasonPhrase
                         ?? "request failed";
-                    resultLog = $"EDDN upload for {eventName(next)} will retry after {retryAt:u}: {singleLine(detail)}";
+                    logs.Add($"EDDN upload for {eventName(next)} will retry after {retryAt:u}: {singleLine(detail)}");
                     nextDelay = computeNextDelayLocked(utcNow());
                     shouldStopTimer = !nextDelay.HasValue;
                     version = nextScheduleVersionLocked();
                 }
                 else
                 {
-                    pending.RemoveAll(item => item.id == next.id);
-                    Volatile.Write(ref cachedPendingCount, pending.Count);
-                    persistenceLog = deleteMessage(next);
-                    if (pending.Count == 0)
-                    {
-                        if (loadingTruncated)
-                        {
-                            pending = load(reloadLogs, continueTruncatedLoad: true);
-                            Volatile.Write(ref cachedPendingCount, pending.Count);
-                        }
-                        else
-                        {
-                            persistenceLog ??= deleteStore(recordPurgeOnFailure: false);
-                        }
-                    }
-
+                    removePendingLocked(next, logs);
                     if (result?.isSuccess == true)
                     {
-                        resultLog = successLogs.recordSuccess();
+                        var summary = successLogs.recordSuccess();
+                        if (summary != null) logs.Add(summary);
                     }
                     else
                     {
@@ -588,17 +586,36 @@ namespace SrvSurvey.net
                             ?? result?.responseDetail
                             ?? result?.reasonPhrase
                             ?? "request was rejected";
-                        resultLog = $"EDDN dropped {eventName(next)} without retry: {singleLine(detail)}";
+                        logs.Add($"EDDN dropped {eventName(next)} without retry: {singleLine(detail)}");
                     }
                 }
             }
 
             // Logging can ultimately marshal to the UI. Never invoke it while
             // holding the queue lock or Settings can deadlock against this worker.
-            writeLog(persistenceLog);
-            writeLog(resultLog);
-            writeLogs(reloadLogs);
+            writeLogs(logs);
             return true;
+        }
+
+        private void removePendingLocked(EddnQueuedMessage item, List<string> logs)
+        {
+            pending.RemoveAll(existing => existing.id == item.id);
+            Volatile.Write(ref cachedPendingCount, pending.Count);
+            var deleteLog = deleteMessage(item);
+            if (deleteLog != null) logs.Add(deleteLog);
+            if (pending.Count == 0)
+            {
+                if (loadingTruncated)
+                {
+                    pending = load(logs, continueTruncatedLoad: true);
+                    Volatile.Write(ref cachedPendingCount, pending.Count);
+                }
+                else
+                {
+                    var cleanupLog = deleteStore(recordPurgeOnFailure: false);
+                    if (cleanupLog != null && deleteLog == null) logs.Add(cleanupLog);
+                }
+            }
         }
 
         private void triggerProcessing()
@@ -707,6 +724,8 @@ namespace SrvSurvey.net
                 Comparer<DateTimeOffset>.Create((a, b) => b.CompareTo(a)));
             var seenIds = new HashSet<Guid>(ids);
             var hitMessageLimit = false;
+            var expiredCount = 0;
+            var now = utcNow();
 
             foreach (var path in Directory.EnumerateFiles(storeFolder, "*.json"))
             {
@@ -726,9 +745,15 @@ namespace SrvSurvey.net
 
                     var item = JsonConvert.DeserializeObject<EddnQueuedMessage>(
                         File.ReadAllText(path));
-                    normalize(item);
                     if (!isValid(item) || !seenIds.Add(item!.id))
                         throw new InvalidDataException("the queue contained an invalid or duplicate entry");
+
+                    if (isExpiredTimelyStationMessage(item!, now))
+                    {
+                        tryDeleteFile(path);
+                        expiredCount++;
+                        continue;
+                    }
 
                     if (oldestHeap.Count < maximumPendingMessages)
                     {
@@ -757,6 +782,14 @@ namespace SrvSurvey.net
 
             if (purgedFiles.Count > 0)
                 updatePurgeMarker(remainingPurged);
+
+            if (expiredCount > 0)
+            {
+                messages.Add(
+                    $"EDDN dropped {expiredCount:N0} expired station snapshot(s) from the local queue.");
+                if (oldestHeap.Count == 0 && remainingPurged.Count == 0 && !hitMessageLimit)
+                    tryDeleteEmptyStoreFolder();
+            }
 
             List<(EddnQueuedMessage item, long length)> candidates = [];
             while (oldestHeap.TryDequeue(out var entry, out _))
@@ -956,6 +989,34 @@ namespace SrvSurvey.net
             }
         }
 
+        private static bool isExpiredTimelyStationMessage(
+            EddnQueuedMessage message,
+            DateTimeOffset now)
+        {
+            if (!EddnTransport.isTimelyStationSchema(message.schemaRef))
+                return false;
+
+            var referenceTime = EddnMessageSanitizer.getEventTimestamp(message.message)
+                ?? message.created;
+            return now - referenceTime > EddnTransport.TimelyStationMaxAge;
+        }
+
+        private void tryDeleteEmptyStoreFolder()
+        {
+            try
+            {
+                if (Directory.Exists(storeFolder)
+                    && !Directory.EnumerateFileSystemEntries(storeFolder).Any())
+                {
+                    Directory.Delete(storeFolder, recursive: false);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Best-effort cleanup of an empty queue directory.
+            }
+        }
+
         private static bool tryDeleteFile(string path)
         {
             try
@@ -982,12 +1043,6 @@ namespace SrvSurvey.net
         private string messagePath(Guid id)
         {
             return Path.Combine(storeFolder, id.ToString("N") + ".json");
-        }
-
-        private static void normalize(EddnQueuedMessage? item)
-        {
-            if (item == null || string.IsNullOrWhiteSpace(item.schemaRef)) return;
-            item.schemaRef = EddnTransport.normalizeSchemaReference(item.schemaRef);
         }
 
         private static void quarantine(string path, List<string> messages)
@@ -1120,10 +1175,7 @@ namespace SrvSurvey.net
                 && message.created != default
                 && message.nextAttempt != default
                 && message.attempts >= 0
-                && !string.IsNullOrWhiteSpace(message.schemaRef)
-                && message.schemaRef.StartsWith(
-                    "https://eddn.edcd.io/schemas/",
-                    StringComparison.Ordinal)
+                && EddnTransport.isLiveSchemaReference(message.schemaRef)
                 && message.header is not null
                 && !string.IsNullOrWhiteSpace(message.header.uploaderID)
                 && message.message is { Count: > 0 }

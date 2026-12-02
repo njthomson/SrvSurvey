@@ -12,10 +12,43 @@ namespace SrvSurvey.net
         internal const int MaximumPayloadBytes = 1024 * 1024;
         internal const int MaximumUncompressedPayloadBytes = 10 * 1024 * 1024;
         internal const int MaximumResponseDetailBytes = 2048;
+        internal static readonly TimeSpan TimelyStationMaxAge = TimeSpan.FromMinutes(55);
+        private const string liveSchemaPrefix = "https://eddn.edcd.io/schemas/";
 
         private static readonly TimeSpan defaultRequestTimeout = TimeSpan.FromSeconds(20);
         private static readonly Uri defaultEndpoint =
             new("https://eddn.edcd.io:4430/upload/");
+        private static readonly JsonSerializerSettings wireSerializerSettings = new()
+        {
+            Formatting = Formatting.None,
+            DateTimeZoneHandling = DateTimeZoneHandling.Utc,
+        };
+
+        // Frontier's known unlabeled beta builds (from EliteDangerousCore / eddn-validator GEN-014B).
+        // 4.4.0.0 r330116/r0 is intentionally excluded because Frontier reused it for a live release.
+        private static readonly HashSet<(string version, string build)> knownBetaBuilds = new()
+        {
+            ("4.4.1.0", "r332668/r0"),
+            ("4.4.0.0", "r329880/r0"),
+            ("4.3.3.0", "r327080/r0"),
+            ("4.3.1.0", "r324270/r0"),
+            ("4.3.0.0", "r321601/r0"),
+            ("4.2.1.0", "r319022/r0"),
+            ("4.1.3.0", "r316037/r0"),
+            ("4.0.0.1903", "r308286/r0"),
+        };
+
+        // Station inventory snapshots are only produced while docked and go stale rapidly.
+        // Exploration, travel, and nav-route schemas are never expired so delayed/offline
+        // exploration reports remain durable.
+        private static readonly HashSet<string> timelyStationSchemas = new(StringComparer.Ordinal)
+        {
+            "https://eddn.edcd.io/schemas/commodity/3",
+            "https://eddn.edcd.io/schemas/outfitting/2",
+            "https://eddn.edcd.io/schemas/outfitting/3",
+            "https://eddn.edcd.io/schemas/shipyard/2",
+            "https://eddn.edcd.io/schemas/fcmaterials_journal/1",
+        };
 
         private readonly HttpClient client;
         private readonly Uri endpoint;
@@ -42,6 +75,14 @@ namespace SrvSurvey.net
             ArgumentException.ThrowIfNullOrWhiteSpace(schemaRef);
             ArgumentNullException.ThrowIfNull(header);
 
+            var liveSchemaRef = schemaRef.Trim();
+            if (!isLiveSchemaReference(liveSchemaRef))
+            {
+                throw new ArgumentException(
+                    "EDDN uploads require a live EDDN schema reference.",
+                    nameof(schemaRef));
+            }
+
             var created = capturedAt ?? DateTimeOffset.UtcNow;
 
             return new EddnQueuedMessage
@@ -49,19 +90,51 @@ namespace SrvSurvey.net
                 id = Guid.NewGuid(),
                 created = created,
                 nextAttempt = created,
-                schemaRef = normalizeSchemaReference(schemaRef),
+                schemaRef = liveSchemaRef,
                 header = header.clone(),
                 message = new JObject(message),
             };
         }
 
-        internal static string normalizeSchemaReference(string schemaRef)
+        internal static bool isLiveSchemaReference(string? schemaRef)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(schemaRef);
-            var liveSchemaRef = schemaRef.Trim();
-            while (liveSchemaRef.EndsWith("/test", StringComparison.Ordinal))
-                liveSchemaRef = liveSchemaRef[..^"/test".Length];
-            return liveSchemaRef;
+            if (string.IsNullOrWhiteSpace(schemaRef)) return false;
+            var trimmed = schemaRef.Trim();
+            return trimmed.StartsWith(liveSchemaPrefix, StringComparison.Ordinal)
+                && trimmed.Length > liveSchemaPrefix.Length
+                && !trimmed.EndsWith("/test", StringComparison.OrdinalIgnoreCase)
+                && !trimmed.Contains("/test/", StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal static bool isBetaOrAlphaGameClient(string? gameVersion, string? gameBuild)
+        {
+            var version = gameVersion?.Trim() ?? string.Empty;
+            var build = gameBuild?.Trim() ?? string.Empty;
+            if (version.Contains("beta", StringComparison.OrdinalIgnoreCase)
+                || version.Contains("alpha", StringComparison.OrdinalIgnoreCase)
+                || build.Contains("beta", StringComparison.OrdinalIgnoreCase)
+                || build.Contains("alpha", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            return version.Length > 0
+                && build.Length > 0
+                && knownBetaBuilds.Contains((version, build));
+        }
+
+        internal static bool isLegacyGameClient(string? gameVersion)
+        {
+            if (string.IsNullOrWhiteSpace(gameVersion)) return false;
+            var trimmed = gameVersion.TrimStart();
+            return trimmed.StartsWith("3.", StringComparison.Ordinal)
+                || trimmed.StartsWith("CAPI-Legacy-", StringComparison.Ordinal);
+        }
+
+        internal static bool isTimelyStationSchema(string? schemaRef)
+        {
+            return !string.IsNullOrWhiteSpace(schemaRef)
+                && timelyStationSchemas.Contains(schemaRef.Trim());
         }
 
         internal async Task<EddnUploadResult> upload(
@@ -81,11 +154,25 @@ namespace SrvSurvey.net
         {
             ArgumentNullException.ThrowIfNull(queued);
 
-            queued.schemaRef = normalizeSchemaReference(queued.schemaRef);
+            var liveSchemaRef = queued.schemaRef?.Trim() ?? string.Empty;
+            if (!isLiveSchemaReference(liveSchemaRef))
+            {
+                return EddnUploadResult.skipped(
+                    liveSchemaRef,
+                    "non-live or test EDDN schema references are not uploaded to live EDDN");
+            }
+
+            queued.schemaRef = liveSchemaRef;
+            if (isBetaOrAlphaGameClient(queued.header.gameversion, queued.header.gamebuild))
+            {
+                return EddnUploadResult.skipped(
+                    queued.schemaRef,
+                    "beta or alpha game client data is not uploaded to live EDDN");
+            }
 
             var payload = JsonConvert.SerializeObject(
                 queued.toPayload(),
-                Formatting.None);
+                wireSerializerSettings);
             var payloadBytes = Encoding.UTF8.GetBytes(payload);
             if (payloadBytes.Length > MaximumUncompressedPayloadBytes)
             {
@@ -127,9 +214,20 @@ namespace SrvSurvey.net
                 request,
                 HttpCompletionOption.ResponseHeadersRead,
                 requestDeadline.Token).ConfigureAwait(false);
-            var detail = response.IsSuccessStatusCode
-                ? string.Empty
-                : await readBoundedResponse(response.Content, requestDeadline.Token).ConfigureAwait(false);
+            var detail = string.Empty;
+            if (!response.IsSuccessStatusCode)
+            {
+                try
+                {
+                    detail = await readBoundedResponse(response.Content, requestDeadline.Token).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (
+                    !cancellationToken.IsCancellationRequested
+                    && ex is IOException or HttpRequestException or OperationCanceledException)
+                {
+                    // Preserve the HTTP status code so permanent rejections (400/413/426) are not retried.
+                }
+            }
 
             return new EddnUploadResult(
                 queued.schemaRef,

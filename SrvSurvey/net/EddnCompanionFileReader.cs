@@ -1,6 +1,5 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using System.Globalization;
 
 namespace SrvSurvey.net
 {
@@ -54,7 +53,10 @@ namespace SrvSurvey.net
                             FileAccess.Read,
                             FileShare.ReadWrite);
                         using var reader = new StreamReader(stream);
-                        using var jsonReader = new JsonTextReader(reader);
+                        using var jsonReader = new JsonTextReader(reader)
+                        {
+                            DateParseHandling = DateParseHandling.None,
+                        };
                         var content = await JObject.LoadAsync(
                             jsonReader,
                             cancellationToken).ConfigureAwait(false);
@@ -92,29 +94,25 @@ namespace SrvSurvey.net
 
         private static bool matchesMarket(JObject journalEvent, JObject content)
         {
-            var expected = journalEvent.Value<long?>("MarketID");
-            return !expected.HasValue
-                || expected <= 0
-                || content.Value<long?>("MarketID") == expected;
+            var expected = EddnMessageSanitizer.readMarketId(journalEvent);
+            if (expected.status == MarketIdStatus.Invalid)
+                return false;
+
+            if (expected.status != MarketIdStatus.Valid || expected.value <= 0)
+                return true;
+
+            var actual = EddnMessageSanitizer.readMarketId(content);
+            return actual.status == MarketIdStatus.Valid && actual.value == expected.value;
         }
 
         private static bool isCurrent(JObject journalEvent, JObject content)
         {
-            if (!DateTimeOffset.TryParse(
-                    journalEvent.Value<string>("timestamp"),
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.AssumeUniversal,
-                    out var eventTimestamp)
-                || !DateTimeOffset.TryParse(
-                    content.Value<string>("timestamp"),
-                    CultureInfo.InvariantCulture,
-                    DateTimeStyles.AssumeUniversal,
-                    out var fileTimestamp))
-            {
+            var eventTimestamp = EddnMessageSanitizer.getEventTimestamp(journalEvent);
+            var fileTimestamp = EddnMessageSanitizer.getEventTimestamp(content);
+            if (!eventTimestamp.HasValue || !fileTimestamp.HasValue)
                 return true;
-            }
 
-            return fileTimestamp >= eventTimestamp;
+            return fileTimestamp.Value >= eventTimestamp.Value;
         }
     }
 }

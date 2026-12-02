@@ -636,10 +636,16 @@ namespace SrvSurvey.game
 
                 // Capture the session-owned EDDN identity from the journal metadata.
                 var fileheader = journals!.fileheader;
+                var eddnGameVersion = !string.IsNullOrWhiteSpace(fileheader?.gameversion)
+                    ? fileheader.gameversion
+                    : loadEntry.gameversion;
+                var eddnGameBuild = !string.IsNullOrWhiteSpace(fileheader?.build)
+                    ? fileheader.build
+                    : loadEntry.build;
                 eddnHeader = new UploadPayloadHeader(
                     loadEntry.Commander,
-                    fileheader?.gameversion ?? loadEntry.gameversion,
-                    fileheader?.build ?? loadEntry.build,
+                    eddnGameVersion,
+                    eddnGameBuild,
                     Program.releaseVersion);
             }
 
@@ -823,14 +829,16 @@ namespace SrvSurvey.game
                     Game.eddn,
                     eddnHeader,
                     Game.settings.watchedJournalFolder,
-                    this.systemData is { address: > 0, starPos.Length: 3 }
+                    this.systemData is { address: > 0 }
+                        && !string.IsNullOrWhiteSpace(this.systemData.name)
+                        && EddnMessageSanitizer.isValidStarPosition(this.systemData.name, this.systemData.starPos)
                         ? new EddnLocationContext(
                             this.systemData.name,
                             this.systemData.address,
                             this.systemData.starPos.ToArray())
                         : null,
-                    this.journals!.lastLoadGame?.Horizons,
-                    this.journals.lastLoadGame?.Odyssey,
+                    loadEntry!.Horizons,
+                    loadEntry.Odyssey,
                     this.systemBody?.name,
                     this.systemBody?.id,
                     initialBodyType);

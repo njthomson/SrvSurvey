@@ -38,6 +38,7 @@ namespace SrvSurvey.net
         private readonly Lock companionSync = new();
         private readonly IEddnSessionSink sink;
         private readonly UploadPayloadHeader header;
+        private readonly bool isLegacyClient;
         private readonly string journalFolder;
         private readonly Action<string> log;
         private readonly Func<string, JObject, CancellationToken, Task<EddnCompanionReadResult>> companionReader;
@@ -45,7 +46,7 @@ namespace SrvSurvey.net
         private CancellationTokenSource companionActivity = new();
         private readonly HashSet<Task> companionTasks = [];
         private readonly List<JObject> pendingSignals = [];
-        private readonly Dictionary<string, string> stationSignatures = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, (string value, DateTimeOffset? timestamp)> stationSignatures = new(StringComparer.Ordinal);
         private EddnSignalBatchContext? pendingSignalContext;
         private EddnLocationContext? location;
         private DateTimeOffset? systemEnteredAt;
@@ -80,6 +81,7 @@ namespace SrvSurvey.net
 
             this.sink = sink;
             this.header = header.clone();
+            isLegacyClient = EddnTransport.isLegacyGameClient(this.header.gameversion);
             this.journalFolder = journalFolder;
             location = initialLocation;
             horizons = initialHorizons;
@@ -98,6 +100,13 @@ namespace SrvSurvey.net
                         folder,
                         journalEvent,
                         cancellationToken));
+
+            if (EddnTransport.isBetaOrAlphaGameClient(this.header.gameversion, this.header.gamebuild))
+            {
+                accepting = false;
+                writeLog(
+                    $"EDDN sharing is suppressed for beta/alpha Elite client ({this.header.gameversion} {this.header.gamebuild.Trim()}).");
+            }
         }
 
         internal string commander => header.uploaderID;
@@ -109,13 +118,29 @@ namespace SrvSurvey.net
             var eventName = raw.Value<string>("event");
             if (string.IsNullOrWhiteSpace(eventName)) return;
 
+            if (eventName is "Fileheader" or "LoadGame")
+            {
+                var eventVersion = raw.Value<string>("gameversion");
+                var eventBuild = raw.Value<string>("build");
+                if (EddnTransport.isBetaOrAlphaGameClient(
+                        eventVersion ?? header.gameversion,
+                        eventBuild ?? header.gamebuild))
+                {
+                    stopSession(
+                        $"EDDN stopped session '{header.uploaderID}' after {eventName} reported a beta/alpha Elite client.");
+                    return;
+                }
+            }
+
             if (eventName == "LoadGame")
             {
                 var eventCommander = raw.Value<string>("Commander");
                 if (!string.IsNullOrWhiteSpace(eventCommander)
                     && !eventCommander.Equals(header.uploaderID, StringComparison.OrdinalIgnoreCase))
                 {
-                    stopForCommanderChange(eventCommander);
+                    stopSession(
+                        $"EDDN stopped session '{header.uploaderID}' after LoadGame identified Commander '{eventCommander}'; "
+                        + "a new Game session must capture the new Commander before uploads resume.");
                     return;
                 }
             }
@@ -163,7 +188,8 @@ namespace SrvSurvey.net
                     trackedBodyName,
                     trackedBodyId,
                     trackedBodyType,
-                    status);
+                    status,
+                    isLegacyClient);
                 sessionToken = disposal.Token;
             }
 
@@ -188,6 +214,13 @@ namespace SrvSurvey.net
             if (EddnMessageSanitizer.isCompanionEvent(eventName))
             {
                 startCompanionRead(new JObject(raw), context, generation);
+                return;
+            }
+
+            if (eventName is "CodexEntry" or "ScanOrganic"
+                && status != null
+                && !sink.verifyRuntimeAttribution(generation))
+            {
                 return;
             }
 
@@ -314,7 +347,8 @@ namespace SrvSurvey.net
                 batch.context.isHorizons,
                 batch.context.isOdyssey,
                 out var prepared,
-                out var reason))
+                out var reason,
+                isLegacyClient))
             {
                 if (reason != "no public signals remained after filtering")
                     writeLog($"EDDN skipped FSSSignalDiscovered batch: {reason}");
@@ -371,16 +405,14 @@ namespace SrvSurvey.net
                 }
 
                 var signature = getCompanionSignature(prepared!);
-                if (signature != null && !reserveSignature(signature.Value)) return;
+                if (!reserveSignature(signature)) return;
 
                 var queued = tryEnqueue(
                     prepared!,
                     generation,
                     cancellationToken,
-                    onRejected: signature is { } reserved
-                        ? () => releaseSignature(reserved)
-                        : null);
-                if (!queued && signature != null) releaseSignature(signature.Value);
+                    onRejected: () => releaseSignature(signature));
+                if (!queued) releaseSignature(signature);
                 if (!queued && !cancellationToken.IsCancellationRequested && sink.isGenerationCurrent(generation))
                     writeLog($"EDDN could not queue {eventName} for upload.");
             }
@@ -465,39 +497,69 @@ namespace SrvSurvey.net
                 && (!systemEnteredAt.HasValue || status.timestamp > systemEnteredAt);
         }
 
-        private static (string key, string value)? getCompanionSignature(
+        private static (string key, string value, DateTimeOffset? timestamp, bool isTimelyStation) getCompanionSignature(
             EddnPreparedMessage prepared)
         {
-            if (prepared.eventName == "NavRoute") return null;
-            var marketId = prepared.message.Value<long?>("marketId")
-                ?? prepared.message.Value<long?>("MarketID")
-                ?? 0;
+            var timestamp = EddnMessageSanitizer.getEventTimestamp(prepared.message);
             var comparable = new JObject(prepared.message);
             comparable.Remove("timestamp");
+            var key = prepared.eventName == "NavRoute"
+                ? prepared.schemaRef
+                : prepared.schemaRef + ":" + getMarketSignatureKey(prepared.message);
             return (
-                prepared.schemaRef + ":" + marketId,
-                comparable.ToString(Formatting.None));
+                key,
+                comparable.ToString(Formatting.None),
+                timestamp,
+                EddnTransport.isTimelyStationSchema(prepared.schemaRef));
         }
 
-        private bool reserveSignature((string key, string value) signature)
+        private static string getMarketSignatureKey(JObject message)
+        {
+            var marketId = EddnMessageSanitizer.readMarketId(message);
+            return marketId.status == MarketIdStatus.Valid
+                ? marketId.value.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                : "0";
+        }
+
+        private bool reserveSignature((string key, string value, DateTimeOffset? timestamp, bool isTimelyStation) signature)
         {
             lock (sync)
             {
                 if (disposed || !accepting) return false;
-                if (stationSignatures.GetValueOrDefault(signature.key) == signature.value)
+                if (stationSignatures.TryGetValue(signature.key, out var existing)
+                    && existing.value == signature.value
+                    && !isTimelySignatureExpired(existing.timestamp, signature.timestamp, signature.isTimelyStation))
+                {
                     return false;
-                stationSignatures[signature.key] = signature.value;
+                }
+
+                stationSignatures[signature.key] = (signature.value, signature.timestamp);
                 return true;
             }
         }
 
-        private void releaseSignature((string key, string value) signature)
+        private void releaseSignature((string key, string value, DateTimeOffset? timestamp, bool isTimelyStation) signature)
         {
             lock (sync)
             {
-                if (stationSignatures.GetValueOrDefault(signature.key) == signature.value)
+                if (stationSignatures.TryGetValue(signature.key, out var existing)
+                    && existing.value == signature.value
+                    && existing.timestamp == signature.timestamp)
+                {
                     stationSignatures.Remove(signature.key);
+                }
             }
+        }
+
+        private static bool isTimelySignatureExpired(
+            DateTimeOffset? existingTimestamp,
+            DateTimeOffset? nextTimestamp,
+            bool isTimelyStation)
+        {
+            return isTimelyStation
+                && existingTimestamp.HasValue
+                && nextTimestamp.HasValue
+                && nextTimestamp.Value - existingTimestamp.Value >= EddnTransport.TimelyStationMaxAge;
         }
 
         private bool tryEnqueue(
@@ -564,7 +626,7 @@ namespace SrvSurvey.net
             pendingSignalContext = null;
         }
 
-        private void stopForCommanderChange(string eventCommander)
+        private void stopSession(string logMessage)
         {
             CancellationTokenSource? previousActivity;
             lock (enqueueSync)
@@ -590,14 +652,11 @@ namespace SrvSurvey.net
             }
             catch (ObjectDisposedException)
             {
-                // Dispose won the race while stopping for a commander change.
+                // Dispose won the race while stopping the session.
             }
 
             cancelAndDispose(previousActivity);
-
-            writeLog(
-                $"EDDN stopped session '{header.uploaderID}' after LoadGame identified Commander '{eventCommander}'; "
-                + "a new Game session must capture the new Commander before uploads resume.");
+            writeLog(logMessage);
         }
 
         public void Dispose()

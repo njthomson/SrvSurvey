@@ -345,12 +345,12 @@ public sealed class EddnMessageBuilderTests
         {
             "DockingDenied",
             "dockingdenied/1",
-            "{\"MarketID\":42,\"StationName\":\"Test Port\",\"Reason\":\"NoSpace\"}"
+            "{\"MarketID\":3228342528,\"StationName\":\"Test Port\",\"Reason\":\"NoSpace\"}"
         },
         {
             "DockingGranted",
             "dockinggranted/1",
-            "{\"MarketID\":42,\"StationName\":\"Test Port\",\"LandingPad\":3}"
+            "{\"MarketID\":3228342528,\"StationName\":\"Test Port\",\"LandingPad\":3}"
         },
     };
 
@@ -384,7 +384,7 @@ public sealed class EddnMessageBuilderTests
     {
         var market = JObject.Parse(
             """
-            {"timestamp":"2026-07-28T12:00:00Z","event":"Market","MarketID":42,"StationName":"Test Port","StationType":"FleetCarrier","StarSystem":"Test A","CarrierDockingAccess":"all","Items":[{"id":1,"Name":"$gold_name;","Name_Localised":"Gold","Category":"$MARKET_category_metals;","MeanPrice":100,"BuyPrice":90,"Stock":10,"StockBracket":2,"SellPrice":80,"Demand":0,"DemandBracket":0,"Producer":true},{"Name":"illegal","Legality":"Illegal","MeanPrice":1,"BuyPrice":1,"Stock":1,"StockBracket":1,"SellPrice":1,"Demand":1,"DemandBracket":1},{"Name":"hidden","Category":"NonMarketable","MeanPrice":1,"BuyPrice":1,"Stock":1,"StockBracket":1,"SellPrice":1,"Demand":1,"DemandBracket":1}]}
+            {"timestamp":"2026-07-28T12:00:00Z","event":"Market","MarketID":3228342528,"StationName":"Test Port","StationType":"FleetCarrier","StarSystem":"Test A","CarrierDockingAccess":"all","Items":[{"id":1,"Name":"$gold_name;","Name_Localised":"Gold","Category":"$MARKET_category_metals;","MeanPrice":100,"BuyPrice":90,"Stock":10,"StockBracket":2,"SellPrice":80,"Demand":0,"DemandBracket":0,"Producer":true},{"Name":"$Gold_name;","Category":"$MARKET_category_metals;","MeanPrice":100,"BuyPrice":90,"Stock":10,"StockBracket":2,"SellPrice":80,"Demand":0,"DemandBracket":0},{"Name":"$drones_name;","MeanPrice":101,"BuyPrice":101,"Stock":10,"StockBracket":2,"SellPrice":0,"Demand":0,"DemandBracket":0},{"Name":"illegal","Legality":"Illegal","MeanPrice":1,"BuyPrice":1,"Stock":1,"StockBracket":1,"SellPrice":1,"Demand":1,"DemandBracket":1},{"Name":"hidden","Category":"NonMarketable","MeanPrice":1,"BuyPrice":1,"Stock":1,"StockBracket":1,"SellPrice":1,"Demand":1,"DemandBracket":1}]}
             """);
 
         var built = EddnMessageSanitizer.tryBuildCompanion(
@@ -403,6 +403,20 @@ public sealed class EddnMessageBuilderTests
             "\"timestamp\":\"2026-07-28T12:00:00Z\"",
             prepared.message.ToString(Newtonsoft.Json.Formatting.None));
 
+        market["Items"] = JArray.Parse(
+            """
+            [{"Name":"$silver_name;","MeanPrice":5000,"BuyPrice":0,"Stock":0,"StockBracket":"","SellPrice":4800,"Demand":10,"DemandBracket":""},{"Name":"$badbracket_name;","MeanPrice":100,"BuyPrice":90,"Stock":10,"StockBracket":4,"SellPrice":80,"Demand":0,"DemandBracket":0},{"Name":"$badstring_name;","MeanPrice":100,"BuyPrice":90,"Stock":10,"StockBracket":"high","SellPrice":80,"Demand":0,"DemandBracket":0}]
+            """);
+        Assert.True(EddnMessageSanitizer.tryBuildCompanion(
+            market,
+            context(),
+            out var blankBracket,
+            out reason), reason);
+        var silver = Assert.IsType<JObject>(Assert.Single((JArray)blankBracket!.message["commodities"]!));
+        Assert.Equal("silver", silver.Value<string>("name"));
+        Assert.Equal(string.Empty, silver.Value<string>("stockBracket"));
+        Assert.Equal(string.Empty, silver.Value<string>("demandBracket"));
+
         market["Items"] = new JArray();
         Assert.True(EddnMessageSanitizer.tryBuildCompanion(
             market,
@@ -417,7 +431,7 @@ public sealed class EddnMessageBuilderTests
     {
         var detailed = JObject.Parse(
             """
-            {"timestamp":"2026-11-10T12:00:00Z","event":"Outfitting","MarketID":42,"StationName":"Test Port","StarSystem":"Test A","Horizons":true,"Items":[{"id":128049382,"Name":"int_fighterbay_size5_class1","BuyPrice":12345},{"id":128049382,"Name":"INT_FIGHTERBAY_SIZE5_CLASS1","BuyPrice":12345},{"id":128049400,"Name":"hpt_beamlaser_fixed_small","BuyPrice":5000,"BuyMercCoinsPrice":10},{"id":999,"Name":"int_planetapproachsuite","BuyPrice":500}]}
+            {"timestamp":"2026-11-10T12:00:00Z","event":"Outfitting","MarketID":3228342528,"StationName":"Test Port","StarSystem":"Test A","Horizons":true,"Items":[{"id":128049382,"Name":"int_fighterbay_size5_class1","BuyPrice":12345},{"id":128049382,"Name":"INT_FIGHTERBAY_SIZE5_CLASS1","BuyPrice":12345},{"id":128049400,"Name":"hpt_beamlaser_fixed_small","BuyPrice":5000,"BuyMercCoinsPrice":10},{"id":128049401,"Name":"sidewinder_armour_grade1","BuyPrice":5000},{"id":128049402,"Name":"armour_invalid_prefix","BuyPrice":5000},{"id":999,"Name":"int_planetapproachsuite","BuyPrice":500}]}
             """);
         Assert.True(EddnMessageSanitizer.tryBuildCompanion(
             detailed,
@@ -426,15 +440,16 @@ public sealed class EddnMessageBuilderTests
             out var reason), reason);
         Assert.Equal("https://eddn.edcd.io/schemas/outfitting/3", v3!.schemaRef);
         var v3Modules = Assert.IsType<JArray>(v3.message["modules"]);
-        Assert.Equal(2, v3Modules.Count);
+        Assert.Equal(3, v3Modules.Count);
         Assert.Equal("Hpt_beamlaser_fixed_small", v3Modules[0]!["Name"]!.Value<string>());
         Assert.Equal(10L, v3Modules[0]!["BuyMercCoinsPrice"]!.Value<long>());
         Assert.Equal("Int_fighterbay_size5_class1", v3Modules[1]!["Name"]!.Value<string>());
         Assert.Equal(0L, v3Modules[1]!["BuyMercCoinsPrice"]!.Value<long>());
+        Assert.Equal("sidewinder_Armour_grade1", v3Modules[2]!["Name"]!.Value<string>());
 
         var legacy = JObject.Parse(
             """
-            {"timestamp":"2026-07-28T12:00:00Z","event":"Outfitting","MarketID":42,"StationName":"Test Port","StarSystem":"Test A","Horizons":true,"Items":[{"Name":"int_fighterbay_size5_class1"},{"Name":"INT_FIGHTERBAY_SIZE5_CLASS1"},{"Name":"hpt_beamlaser_fixed_small"},{"Name":"int_planetapproachsuite"},{"Name":"cockpit_livery"},{"Name":"Int_DroneControl_Collection_Size1_Class1","SKU":"ODYSSEY"}]}
+            {"timestamp":"2026-07-28T12:00:00Z","event":"Outfitting","MarketID":3228342528,"StationName":"Test Port","StarSystem":"Test A","Horizons":true,"Items":[{"Name":"int_fighterbay_size5_class1"},{"Name":"INT_FIGHTERBAY_SIZE5_CLASS1"},{"Name":"hpt_beamlaser_fixed_small"},{"Name":"int_planetapproachsuite"},{"Name":"cockpit_livery"},{"Name":"Int_DroneControl_Collection_Size1_Class1","SKU":"ODYSSEY"}]}
             """);
         Assert.True(EddnMessageSanitizer.tryBuildCompanion(
             legacy,
@@ -453,7 +468,7 @@ public sealed class EddnMessageBuilderTests
     {
         var shipyard = JObject.Parse(
             """
-            {"timestamp":"2026-07-28T12:00:00Z","event":"Shipyard","MarketID":42,"StationName":"Test Port","StarSystem":"Test A","Horizons":true,"AllowCobraMkIV":false,"PriceList":[{"ShipType":"Krait_MkII"},{"ShipType":"krait_mkii"},{"ShipType":"adder"}]}
+            {"timestamp":"2026-07-28T12:00:00Z","event":"Shipyard","MarketID":3228342528,"StationName":"Test Port","StarSystem":"Test A","Horizons":true,"AllowCobraMkIV":false,"PriceList":[{"ShipType":"Krait_MkII"},{"ShipType":"krait_mkii"},{"ShipType":"adder"}]}
             """);
         Assert.True(EddnMessageSanitizer.tryBuildCompanion(
             shipyard,
@@ -463,6 +478,20 @@ public sealed class EddnMessageBuilderTests
         Assert.Equal("https://eddn.edcd.io/schemas/shipyard/2", ships!.schemaRef);
         Assert.Equal(["Krait_MkII", "adder"], ships.message["ships"]!.Values<string>());
         Assert.False(ships.message.Value<bool>("allowCobraMkIV"));
+
+        // Also accept lowercase Pricelist casing.
+        var lowercase = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T12:00:00Z","event":"Shipyard","MarketID":3228342528,"StationName":"Test Port","StarSystem":"Test A","Horizons":false,"Pricelist":[{"ShipType":"sidewinder"}]}
+            """);
+        Assert.True(EddnMessageSanitizer.tryBuildCompanion(
+            lowercase,
+            context(),
+            out var lowerShips,
+            out reason), reason);
+        Assert.Equal(["sidewinder"], lowerShips!.message["ships"]!.Values<string>());
+        Assert.False(lowerShips.message.Value<bool>("horizons"));
+        Assert.True(lowerShips.message.Value<bool>("odyssey"));
     }
 
     [Fact]
@@ -470,7 +499,7 @@ public sealed class EddnMessageBuilderTests
     {
         var materials = JObject.Parse(
             """
-            {"timestamp":"2026-07-28T12:00:00Z","event":"FCMaterials","MarketID":42,"CarrierName":"TEST CARRIER","CarrierID":"ABC-123","Items":[{"id":1,"Name":"$memorychip_name;","Name_Localised":"Memory Chip","Price":600,"Stock":5,"Demand":0}]}
+            {"timestamp":"2026-07-28T12:00:00Z","event":"FCMaterials","MarketID":3700710912,"CarrierName":"TEST CARRIER","CarrierID":"ABC-123","Items":[{"id":1,"Name":"$memorychip_name;","Name_Localised":"Memory Chip","Price":600,"Stock":5,"Demand":0}]}
             """);
         Assert.True(EddnMessageSanitizer.tryBuildCompanion(
             materials,
@@ -482,7 +511,7 @@ public sealed class EddnMessageBuilderTests
 
         var route = JObject.Parse(
             """
-            {"timestamp":"2026-07-28T12:00:00Z","event":"NavRoute","Route":[{"StarSystem":"Test A","SystemAddress":123,"StarPos":[1.5,-2,3],"StarClass":"K","Unexpected":"removed"}]}
+            {"timestamp":"2026-07-28T12:00:00Z","event":"NavRoute","Route":[{"StarSystem":"Sol","SystemAddress":10477373803,"StarPos":[0,0,0],"StarClass":"G"},{"StarSystem":"Sol","SystemAddress":10477373803,"StarPos":[0,0,0],"StarClass":"G"},{"StarSystem":"Bad","SystemAddress":-42,"StarPos":[1,2,3],"StarClass":"M"},{"StarSystem":"Placeholder","SystemAddress":999,"StarPos":[0,0,0],"StarClass":"M"},{"StarSystem":"Test A","SystemAddress":123,"StarPos":[1.5,-2,3],"StarClass":"K","Unexpected":"removed"}]}
             """);
         Assert.True(EddnMessageSanitizer.tryBuildCompanion(
             route,
@@ -490,15 +519,196 @@ public sealed class EddnMessageBuilderTests
             out var nav,
             out reason), reason);
         Assert.Equal("https://eddn.edcd.io/schemas/navroute/1", nav!.schemaRef);
-        Assert.Null(nav.message["Route"]![0]!["Unexpected"]);
+        var hops = Assert.IsType<JArray>(nav.message["Route"]);
+        Assert.Equal(2, hops.Count);
+        Assert.Equal("Sol", hops[0]!["StarSystem"]!.Value<string>());
+        Assert.Equal("Test A", hops[1]!["StarSystem"]!.Value<string>());
+        Assert.Null(hops[1]!["Unexpected"]);
 
+        // Empty NavRoute carries no route data and is skipped (NAV-001 / structure).
         route["Route"] = new JArray();
-        Assert.True(EddnMessageSanitizer.tryBuildCompanion(
+        Assert.False(EddnMessageSanitizer.tryBuildCompanion(
             route,
             context(),
             out var cleared,
+            out reason));
+        Assert.Null(cleared);
+    }
+
+    [Fact]
+    public void JournalEventsStripDisallowedAndNestedPersonalKeysIncludingLocationActiveFine()
+    {
+        var raw = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T12:00:00Z","event":"Location","Docked":true,"ActiveFine":true,"CockpitBreach":true,"Wanted":true,"Bounty":500,"Commander":"Secret","FID":"F123","Credits":999,"Loan":0,"ShipID":7,"ShipName":"My Ship","ShipIdent":"ABC","FuelCapacity":32,"Reputation":10.5,"StarSystem":"Test A","SystemAddress":123,"StarPos":[1.5,-2,3],"MarketID":3228342528,"StationName":"Test Port","Factions":[{"Name":"Public Faction","Influence":0.5,"MyReputation":12.3,"HomeSystem":"Test A","HappiestSystem":true,"SquadronFaction":true,"Extra":{"Bounty":100}}]}
+            """);
+
+        Assert.True(EddnMessageSanitizer.tryBuildJournal(
+            raw,
+            context(),
+            out var prepared,
+            out var reason), reason);
+
+        foreach (var forbidden in new[]
+        {
+            "ActiveFine", "CockpitBreach", "Wanted", "Bounty", "Commander", "FID",
+            "Credits", "Loan", "ShipID", "ShipName", "ShipIdent", "FuelCapacity", "Reputation",
+        })
+        {
+            Assert.Null(prepared!.message[forbidden]);
+        }
+
+        var faction = Assert.IsType<JObject>(Assert.Single((JArray)prepared!.message["Factions"]!));
+        Assert.Null(faction["MyReputation"]);
+        Assert.Null(faction["HomeSystem"]);
+        Assert.Null(faction["HappiestSystem"]);
+        Assert.Null(faction["SquadronFaction"]);
+        Assert.Null(faction["Extra"]!["Bounty"]);
+    }
+
+    [Fact]
+    public void CodexAndScanOrganicOmitBlankBodyNameAndVariantAndValidateCoordinates()
+    {
+        var codex = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T12:00:00Z","event":"CodexEntry","System":"Test A","SystemAddress":123,"EntryID":10,"Name":"$Codex_Entry_Name;","Region":"$Codex_RegionName_18;","Category":"$Codex_Category_Biology;","SubCategory":"$Codex_SubCategory_Organic_Structures;","BodyName":"   ","Latitude":95.0,"Longitude":12.0}
+            """);
+        Assert.True(EddnMessageSanitizer.tryBuildJournal(
+            codex,
+            context(statusBody: "Test A 2"),
+            out var cdxPrepared,
+            out var reason), reason);
+        Assert.Equal("Test A 2", cdxPrepared!.message.Value<string>("BodyName"));
+        Assert.Null(cdxPrepared.message["Latitude"]);
+        Assert.Null(cdxPrepared.message["Longitude"]);
+
+        // Without status fallback, blank BodyName must be omitted rather than sent empty (CDX-001).
+        Assert.True(EddnMessageSanitizer.tryBuildJournal(
+            codex,
+            context(),
+            out var cdxNoFallback,
             out reason), reason);
-        Assert.Empty((JArray)cleared!.message["Route"]!);
+        Assert.False(cdxNoFallback!.message.ContainsKey("BodyName"));
+
+        var organic = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T12:00:00Z","event":"ScanOrganic","ScanType":"Sample","Genus":"$Genus_Name;","Species":"$Species_Name;","Variant":"","SystemAddress":123,"Body":4,"BodyName":""}
+            """);
+        Assert.True(EddnMessageSanitizer.tryBuildJournal(
+            organic,
+            context(),
+            out var scoPrepared,
+            out reason), reason);
+        Assert.False(scoPrepared!.message.ContainsKey("BodyName"));
+        Assert.False(scoPrepared.message.ContainsKey("Variant"));
+
+        var badSettlement = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T12:00:00Z","event":"ApproachSettlement","SystemAddress":123,"Name":"Test Base","BodyID":4,"BodyName":"Test A 1","Latitude":95.0,"Longitude":-2.5}
+            """);
+        Assert.False(EddnMessageSanitizer.tryBuildJournal(
+            badSettlement,
+            context(),
+            out _,
+            out reason));
+    }
+
+    [Fact]
+    public void MarketIdBoundsAndNoMarketSentinelAreHandledWithoutThrowing()
+    {
+        var noMarketDocked = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T12:00:00Z","event":"Docked","StarSystem":"Test A","SystemAddress":123,"StationName":"No Market Port","MarketID":18446744073709551615}
+            """);
+        Assert.True(EddnMessageSanitizer.tryBuildJournal(
+            noMarketDocked,
+            context(),
+            out var docked,
+            out var reason), reason);
+        Assert.Contains("18446744073709551615", docked!.message.ToString(Newtonsoft.Json.Formatting.None));
+
+        var noMarketCompanion = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T12:00:00Z","event":"Market","StarSystem":"Test A","StationName":"No Market Port","MarketID":18446744073709551615,"Items":[]}
+            """);
+        Assert.False(EddnMessageSanitizer.tryBuildCompanion(
+            noMarketCompanion,
+            context(),
+            out _,
+            out _));
+
+        foreach (var badId in new long[] { -579228928, 0, 42, 126_999_999 })
+        {
+            var raw = JObject.Parse(
+                $$"""
+                {"timestamp":"2026-07-28T12:00:00Z","event":"DockingGranted","MarketID":{{badId}},"StationName":"Test Port","LandingPad":1}
+                """);
+            Assert.False(EddnMessageSanitizer.tryBuildJournal(raw, context(), out _, out _));
+        }
+    }
+
+    [Fact]
+    public void GetLocationAndExpansionFlagsEnforceValidatorRules()
+    {
+        var nonSolOrigin = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T12:00:00Z","event":"FSDJump","StarSystem":"Not Sol","SystemAddress":123,"StarPos":[0,0,0]}
+            """);
+        Assert.Null(EddnMessageSanitizer.getLocation(nonSolOrigin));
+
+        var solOrigin = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T12:00:00Z","event":"FSDJump","StarSystem":"Sol","SystemAddress":10477373803,"StarPos":[0,0,0]}
+            """);
+        Assert.NotNull(EddnMessageSanitizer.getLocation(solOrigin));
+
+        var emptyBodySignals = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T12:00:00Z","event":"FSSBodySignals","SystemAddress":123,"BodyID":4,"BodyName":"Test A 1","Signals":[]}
+            """);
+        Assert.False(EddnMessageSanitizer.tryBuildJournal(emptyBodySignals, context(), out _, out _));
+
+        var jump = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T08:00:00.500-04:00","event":"FSDJump","StarSystem":"Test A","SystemAddress":123,"StarPos":[1.5,-2,3]}
+            """);
+        // Missing horizons on journal/1 is rejected (GEN-027J).
+        Assert.False(EddnMessageSanitizer.tryBuildJournal(
+            jump,
+            new EddnMessageContext(location(), horizons: null, odyssey: true),
+            out _,
+            out _));
+
+        // Legacy 3.x omits odyssey even if set (GEN-025), and non-Z offset normalizes to UTC Z (GEN-021).
+        Assert.True(EddnMessageSanitizer.tryBuildJournal(
+            jump,
+            new EddnMessageContext(location(), horizons: true, odyssey: false, isLegacy: true),
+            out var legacyJump,
+            out var reason), reason);
+        Assert.True(legacyJump!.message.Value<bool>("horizons"));
+        Assert.Null(legacyJump.message["odyssey"]);
+        Assert.Equal("2026-07-28T12:00:00.5Z", legacyJump.message.Value<string>("timestamp"));
+
+        // odyssey=true with horizons=false omits odyssey on journal/1 (GEN-026).
+        Assert.True(EddnMessageSanitizer.tryBuildJournal(
+            jump,
+            new EddnMessageContext(location(), horizons: false, odyssey: true),
+            out var inconsistentFlags,
+            out reason), reason);
+        Assert.False(inconsistentFlags!.message.Value<bool>("horizons"));
+        Assert.Null(inconsistentFlags.message["odyssey"]);
+
+        // Invalid raw StarPos on a journal/1 event is replaced with the validated location coordinates.
+        var badRawStarPos = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T12:00:00Z","event":"Location","StarSystem":"Test A","SystemAddress":123,"StarPos":[0,0,0]}
+            """);
+        Assert.True(EddnMessageSanitizer.tryBuildJournal(
+            badRawStarPos,
+            context(),
+            out var repairedLocation,
+            out reason), reason);
+        Assert.Equal([1.5, -2.0, 3.0], repairedLocation!.message["StarPos"]!.Values<double>());
     }
 
     [Fact]

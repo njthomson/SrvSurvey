@@ -116,7 +116,7 @@ public sealed class EddnSessionPublisherTests
                 readerStarted.TrySetResult();
                 await releaseReader.Task.WaitAsync(cancellationToken);
                 return new EddnCompanionReadResult(
-                    JObject.Parse("""{"timestamp":"2026-11-10T12:00:05Z","event":"NavRoute","Route":[]}"""),
+                    JObject.Parse("""{"timestamp":"2026-11-10T12:00:05Z","event":"NavRoute","Route":[{"StarSystem":"System A","SystemAddress":123,"StarPos":[1,2,3],"StarClass":"K"}]}"""),
                     null);
             });
 
@@ -312,7 +312,7 @@ public sealed class EddnSessionPublisherTests
                 return new EddnCompanionReadResult(
                     JObject.Parse(
                         """
-                        {"timestamp":"2026-08-22T12:00:00Z","event":"NavRoute","Route":[]}
+                        {"timestamp":"2026-08-22T12:00:00Z","event":"NavRoute","Route":[{"StarSystem":"System A","SystemAddress":123,"StarPos":[1,2,3],"StarClass":"K"}]}
                         """),
                     null);
             });
@@ -336,7 +336,7 @@ public sealed class EddnSessionPublisherTests
         var sink = new RecordingSink();
         var marketJson =
             """
-            {"timestamp":"2026-11-10T12:00:00Z","event":"Market","MarketID":42,"StationName":"Test Port","StarSystem":"System A","Items":[]}
+            {"timestamp":"2026-11-10T12:00:00Z","event":"Market","MarketID":3228342528,"StationName":"Test Port","StarSystem":"System A","Items":[]}
             """;
         using var session = new EddnSessionPublisher(
             sink,
@@ -351,7 +351,7 @@ public sealed class EddnSessionPublisherTests
 
         session.onJournalEntry(JObject.Parse(
             """
-            {"timestamp":"2026-11-10T12:00:00Z","event":"Market","MarketID":42}
+            {"timestamp":"2026-11-10T12:00:00Z","event":"Market","MarketID":3228342528}
             """));
         await session.waitForCompanionReadsAsync().WaitAsync(TimeSpan.FromSeconds(2), ct);
         Assert.Single(sink.messages);
@@ -361,11 +361,185 @@ public sealed class EddnSessionPublisherTests
 
         session.onJournalEntry(JObject.Parse(
             """
-            {"timestamp":"2026-11-10T12:00:05Z","event":"Market","MarketID":42}
+            {"timestamp":"2026-11-10T12:00:05Z","event":"Market","MarketID":3228342528}
             """));
         await session.waitForCompanionReadsAsync().WaitAsync(TimeSpan.FromSeconds(2), ct);
 
         Assert.Equal(2, sink.messages.Count);
+    }
+
+    [Theory]
+    [InlineData("4.5.0.0 Beta", "r340000/r0 ")]
+    [InlineData("4.5.0.0 Alpha", "r340000/r0 ")]
+    [InlineData("4.4.1.0", "r332668/r0 ")]
+    public void BetaAndAlphaClientsAreSuppressedAtSessionStart(string gameVersion, string gameBuild)
+    {
+        var sink = new RecordingSink();
+        var logs = new List<string>();
+        using var session = new EddnSessionPublisher(
+            sink,
+            new UploadPayloadHeader("Commander A", gameVersion, gameBuild, "2.0.95.0"),
+            Path.GetTempPath(),
+            location("System A", 123),
+            initialHorizons: true,
+            initialOdyssey: true,
+            log: logs.Add);
+
+        session.onJournalEntry(jump("System A", 123));
+
+        Assert.Empty(sink.messages);
+        Assert.Contains(logs, line => line.Contains("beta/alpha", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ReusedLiveBuildAndLegacySessionPublishAccordingToValidatorRules()
+    {
+        var liveSink = new RecordingSink();
+        using (var live = new EddnSessionPublisher(
+            liveSink,
+            new UploadPayloadHeader("Commander A", "4.4.0.0", "r330116/r0 ", "2.0.95.0"),
+            Path.GetTempPath(),
+            location("System A", 123),
+            initialHorizons: true,
+            initialOdyssey: true,
+            log: _ => { }))
+        {
+            live.onJournalEntry(jump("System A", 123));
+        }
+
+        Assert.Single(liveSink.messages);
+
+        var legacySink = new RecordingSink();
+        using (var legacy = new EddnSessionPublisher(
+            legacySink,
+            new UploadPayloadHeader("Commander A", "3.8.0.2100", "r280105/r0 ", "2.0.95.0"),
+            Path.GetTempPath(),
+            location("System A", 123),
+            initialHorizons: true,
+            initialOdyssey: false,
+            log: _ => { }))
+        {
+            legacy.onJournalEntry(jump("System A", 123));
+        }
+
+        var legacyJump = Assert.Single(legacySink.messages).prepared.message;
+        Assert.True(legacyJump.Value<bool>("horizons"));
+        Assert.Null(legacyJump["odyssey"]);
+    }
+
+    [Fact]
+    public async Task DuplicateNavRouteReadsAreDeduplicated()
+    {
+        var sink = new RecordingSink();
+        var routeJson =
+            """
+            {"timestamp":"2026-11-10T12:00:00Z","event":"NavRoute","Route":[{"StarSystem":"System A","SystemAddress":123,"StarPos":[1,2,3],"StarClass":"K"}]}
+            """;
+        using var session = new EddnSessionPublisher(
+            sink,
+            header("Commander A"),
+            Path.GetTempPath(),
+            location("System A", 123),
+            initialHorizons: true,
+            initialOdyssey: true,
+            log: _ => { },
+            companionReader: (_, _, _) => Task.FromResult(
+                new EddnCompanionReadResult(JObject.Parse(routeJson), null)));
+
+        session.onJournalEntry(JObject.Parse("""{"timestamp":"2026-11-10T12:00:00Z","event":"NavRoute"}"""));
+        await session.waitForCompanionReadsAsync().WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        session.onJournalEntry(JObject.Parse("""{"timestamp":"2026-11-10T12:00:05Z","event":"NavRoute"}"""));
+        await session.waitForCompanionReadsAsync().WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        Assert.Single(sink.messages);
+    }
+
+    [Fact]
+    public async Task TimelyStationSnapshotCanBeRepublishedAfterExpiryWindowWhileNavRouteStaysDeduplicated()
+    {
+        var sink = new RecordingSink();
+        var readIndex = 0;
+        var timestamps = new[]
+        {
+            "2026-11-10T12:00:00Z",
+            "2026-11-10T12:30:00Z",
+            "2026-11-10T12:55:00Z",
+        };
+        using var session = new EddnSessionPublisher(
+            sink,
+            header("Commander A"),
+            Path.GetTempPath(),
+            location("System A", 123),
+            initialHorizons: true,
+            initialOdyssey: true,
+            log: _ => { },
+            companionReader: (_, journalEvent, _) =>
+            {
+                var eventName = journalEvent.Value<string>("event");
+                var ts = eventName == "Market"
+                    ? timestamps[readIndex++]
+                    : journalEvent.Value<string>("timestamp")!;
+                var content = eventName == "Market"
+                    ? JObject.Parse(
+                        $$"""
+                        {"timestamp":"{{ts}}","event":"Market","MarketID":3228342528,"StationName":"Test Port","StarSystem":"System A","Items":[]}
+                        """)
+                    : JObject.Parse(
+                        $$"""
+                        {"timestamp":"{{ts}}","event":"NavRoute","Route":[{"StarSystem":"System A","SystemAddress":123,"StarPos":[1,2,3],"StarClass":"G"}]}
+                        """);
+                return Task.FromResult(new EddnCompanionReadResult(content, null));
+            });
+
+        foreach (var ts in timestamps)
+        {
+            session.onJournalEntry(JObject.Parse(
+                $$"""{"timestamp":"{{ts}}","event":"Market","MarketID":3228342528}"""));
+            await session.waitForCompanionReadsAsync().WaitAsync(TimeSpan.FromSeconds(2), ct);
+        }
+
+        Assert.Equal(2, sink.messages.Count(m => m.prepared.eventName == "Market"));
+
+        session.onJournalEntry(JObject.Parse("""{"timestamp":"2026-11-10T12:00:00Z","event":"NavRoute"}"""));
+        await session.waitForCompanionReadsAsync().WaitAsync(TimeSpan.FromSeconds(2), ct);
+        session.onJournalEntry(JObject.Parse("""{"timestamp":"2026-11-10T14:00:00Z","event":"NavRoute"}"""));
+        await session.waitForCompanionReadsAsync().WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        Assert.Single(sink.messages, m => m.prepared.eventName == "NavRoute");
+    }
+
+    [Fact]
+    public void CodexEntryAndScanOrganicWithStatusAreBlockedWhenRuntimeAttributionFails()
+    {
+        var sink = new RecordingSink { attributionSafe = false };
+        using var session = createSession(sink, "Commander A", location("System A", 123));
+        var timestamp = DateTimeOffset.Parse("2026-11-10T12:00:05Z");
+        var status = new EddnStatusSnapshot(timestamp, "System A 1", true, 12.5, -45.25);
+
+        session.onJournalEntry(
+            JObject.Parse(
+                """
+                {"timestamp":"2026-11-10T12:00:05Z","event":"CodexEntry","System":"System A","SystemAddress":123,"EntryID":1001,"Name":"$Codex_Ent_Stratum_Name;","Region":"$Codex_RegionName_18;","Category":"$Codex_Category_Biology;"}
+                """),
+            status);
+        session.onJournalEntry(
+            JObject.Parse(
+                """
+                {"timestamp":"2026-11-10T12:00:05Z","event":"ScanOrganic","ScanType":"Log","Genus":"$Codex_Ent_Stratum_Genus_Name;","Species":"$Codex_Ent_Stratum_01_Name;","SystemAddress":123,"Body":1}
+                """),
+            status);
+
+        Assert.Empty(sink.messages);
+
+        // Events that do not consume shared Status.json still proceed if attribution isn't paused yet.
+        session.onJournalEntry(
+            JObject.Parse(
+                """
+                {"timestamp":"2026-11-10T12:00:06Z","event":"CodexEntry","System":"System A","SystemAddress":123,"EntryID":1002,"Name":"$Codex_Ent_Stratum_Name;","Region":"$Codex_RegionName_18;","Category":"$Codex_Category_Biology;"}
+                """),
+            status: null);
+        Assert.Single(sink.messages);
     }
 
     [Fact]

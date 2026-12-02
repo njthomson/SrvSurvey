@@ -50,50 +50,60 @@ public sealed class EddnTransportTests
         Assert.Null(payloadHeader["gameVersion"]);
     }
 
-    [Fact]
-    public async Task LegacyTestSchemaSuffixesAreStrippedBeforeUpload()
+    [Theory]
+    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test")]
+    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/TEST")]
+    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test/test")]
+    public async Task TestSchemaReferencesAreSkippedWithoutUploadingToLiveEndpoint(string testSchemaRef)
     {
-        RecordedRequest? recorded = null;
-        var transport = createTransport(async request =>
+        var calls = 0;
+        var transport = createTransport(_ =>
         {
-            recorded = await record(request);
-            return new HttpResponseMessage(HttpStatusCode.OK);
+            calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
         });
 
         var queued = EddnTransport.prepare(
             message(),
             "https://eddn.edcd.io/schemas/dockinggranted/1",
             header());
-        queued.schemaRef = "https://eddn.edcd.io/schemas/dockinggranted/1/test/test";
+        queued.schemaRef = testSchemaRef;
 
         var result = await transport.upload(queued, ct);
 
-        Assert.True(result.isSuccess);
-        Assert.NotNull(recorded);
-        Assert.Equal(
-            "https://eddn.edcd.io/schemas/dockinggranted/1",
-            JObject.Parse(recorded.content).Value<string>("$schemaRef"));
+        Assert.Equal(0, calls);
+        Assert.False(result.isSuccess);
+        Assert.False(result.isRetryable);
+        Assert.NotNull(result.skipReason);
     }
 
     [Theory]
-    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1", "https://eddn.edcd.io/schemas/dockinggranted/1")]
-    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test", "https://eddn.edcd.io/schemas/dockinggranted/1")]
-    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test/test", "https://eddn.edcd.io/schemas/dockinggranted/1")]
-    [InlineData("  https://eddn.edcd.io/schemas/dockinggranted/1/test  ", "https://eddn.edcd.io/schemas/dockinggranted/1")]
-    public void SchemaPolicyNormalizesLiveAndLegacyTestReferences(
+    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1", true)]
+    [InlineData("  https://eddn.edcd.io/schemas/dockinggranted/1  ", true)]
+    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test", false)]
+    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/TEST", false)]
+    [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test/test", false)]
+    [InlineData("https://eddn.edcd.io/schemas/", false)]
+    [InlineData("https://example.test/schemas/dockinggranted/1", false)]
+    public void SchemaPolicyAcceptsOnlyLiveEddnSchemaReferences(
         string schemaRef,
-        string expected)
+        bool expectedLive)
     {
         Assert.Equal(
-            expected,
-            EddnTransport.normalizeSchemaReference(schemaRef));
+            expectedLive,
+            EddnTransport.isLiveSchemaReference(schemaRef));
     }
 
-    [Fact]
-    public async Task StalledErrorResponseBodyTimesOutUnderRequestDeadline()
+    [Theory]
+    [InlineData(HttpStatusCode.BadGateway, true)]
+    [InlineData(HttpStatusCode.BadRequest, false)]
+    [InlineData(HttpStatusCode.UpgradeRequired, false)]
+    public async Task StalledErrorResponseBodyPreservesHttpStatusUnderRequestDeadline(
+        HttpStatusCode statusCode,
+        bool expectedRetryable)
     {
         using var client = new HttpClient(new StubHandler(_ => Task.FromResult(
-            new HttpResponseMessage(HttpStatusCode.BadGateway)
+            new HttpResponseMessage(statusCode)
             {
                 Content = new StreamContent(new StallingStream()),
             })))
@@ -104,27 +114,82 @@ public sealed class EddnTransportTests
             client,
             new Uri("https://live.example.test/upload/"));
 
+        var result = await transport.upload(
+            message(),
+            "https://eddn.edcd.io/schemas/dockinggranted/1",
+            header(),
+            ct);
+
+        Assert.False(result.isSuccess);
+        Assert.Equal(statusCode, result.statusCode);
+        Assert.Equal(expectedRetryable, result.isRetryable);
+        Assert.Equal(string.Empty, result.responseDetail);
+    }
+
+    [Fact]
+    public async Task FailingErrorResponseBodyStillRespectsPermanentRejectionStatus()
+    {
+        using var transport = createTransport(_ => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StreamContent(new FaultingStream()),
+            }));
+
+        var result = await transport.upload(
+            message(),
+            "https://eddn.edcd.io/schemas/dockinggranted/1",
+            header(),
+            ct);
+
+        Assert.False(result.isSuccess);
+        Assert.Equal(HttpStatusCode.BadRequest, result.statusCode);
+        Assert.False(result.isRetryable);
+        Assert.Equal(string.Empty, result.responseDetail);
+    }
+
+    [Fact]
+    public async Task CallerCancellationDuringErrorBodyReadPropagates()
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(30));
+        using var client = new HttpClient(new StubHandler(_ => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StreamContent(new StallingStream()),
+            })))
+        {
+            Timeout = TimeSpan.FromSeconds(5),
+        };
+        using var transport = new EddnTransport(
+            client,
+            new Uri("https://live.example.test/upload/"));
+
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             transport.upload(
                 message(),
                 "https://eddn.edcd.io/schemas/dockinggranted/1",
                 header(),
-                ct));
+                cts.Token));
     }
 
     [Fact]
-    public void PrepareUsesSingleTimestampForCreatedAndNextAttempt()
+    public void PrepareUsesSingleTimestampAndRejectsTestSchemas()
     {
         var capturedAt = DateTimeOffset.Parse("2026-11-10T12:00:00Z");
         var queued = EddnTransport.prepare(
             message(),
-            "https://eddn.edcd.io/schemas/dockinggranted/1/test",
+            "https://eddn.edcd.io/schemas/dockinggranted/1",
             header(),
             capturedAt);
 
         Assert.Equal(capturedAt, queued.created);
         Assert.Equal(capturedAt, queued.nextAttempt);
         Assert.Equal("https://eddn.edcd.io/schemas/dockinggranted/1", queued.schemaRef);
+
+        Assert.Throws<ArgumentException>(() => EddnTransport.prepare(
+            message(),
+            "https://eddn.edcd.io/schemas/dockinggranted/1/test",
+            header(),
+            capturedAt));
     }
 
     [Fact]
@@ -239,8 +304,55 @@ public sealed class EddnTransportTests
     {
         return JObject.Parse(
             """
-            {"timestamp":"2026-07-28T12:00:00Z","event":"DockingGranted","MarketID":1,"StationName":"Test Port"}
+            {"timestamp":"2026-07-28T12:00:00Z","event":"DockingGranted","MarketID":3228342528,"StationName":"Test Port"}
             """);
+    }
+
+    [Fact]
+    public async Task BetaHeaderIsSkippedWithoutSendingToLiveEndpoint()
+    {
+        var calls = 0;
+        using var transport = createTransport(_ =>
+        {
+            calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+
+        var result = await transport.upload(
+            message(),
+            "https://eddn.edcd.io/schemas/dockinggranted/1",
+            new UploadPayloadHeader("Test Cmdr", "4.4.1.0", "r332668/r0 ", "2.0.95.0"),
+            ct);
+
+        Assert.Equal(0, calls);
+        Assert.False(result.isSuccess);
+        Assert.False(result.isRetryable);
+        Assert.NotNull(result.skipReason);
+    }
+
+    [Fact]
+    public async Task WireSerializationNormalizesDateTimeTimestampsToUtc()
+    {
+        RecordedRequest? recorded = null;
+        using var transport = createTransport(async request =>
+        {
+            recorded = await record(request);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+
+        var offsetMessage = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T12:00:00+00:00","event":"DockingGranted","MarketID":3228342528,"StationName":"Test Port"}
+            """);
+
+        var result = await transport.upload(
+            offsetMessage,
+            "https://eddn.edcd.io/schemas/dockinggranted/1",
+            header(),
+            ct);
+
+        Assert.True(result.isSuccess);
+        Assert.Contains("\"timestamp\":\"2026-07-28T12:00:00Z\"", recorded!.content);
     }
 
     private static async Task<RecordedRequest> record(HttpRequestMessage request)
@@ -306,5 +418,25 @@ public sealed class EddnTransportTests
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return 0;
         }
+    }
+
+    private sealed class FaultingStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new IOException("connection reset");
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            ValueTask.FromException<int>(new IOException("connection reset"));
     }
 }

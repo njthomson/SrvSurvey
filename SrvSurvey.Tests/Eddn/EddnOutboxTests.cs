@@ -63,10 +63,10 @@ public sealed class EddnOutboxTests
 
         var companions = new[]
         {
-            JObject.Parse("""{"timestamp":"2026-11-10T12:00:01Z","event":"Market","MarketID":42,"StationName":"Port A","StarSystem":"Test A","Items":[]}"""),
-            JObject.Parse("""{"timestamp":"2026-11-10T12:00:02Z","event":"Outfitting","MarketID":42,"StationName":"Port A","StarSystem":"Test A","Items":[{"id":100,"Name":"hpt_beamlaser_fixed_small","BuyPrice":5000}]}"""),
-            JObject.Parse("""{"timestamp":"2026-11-10T12:00:03Z","event":"Outfitting","MarketID":43,"StationName":"Port B","StarSystem":"Test A","Items":[{"Name":"hpt_beamlaser_fixed_small"}]}"""),
-            JObject.Parse("""{"timestamp":"2026-11-10T12:00:04Z","event":"Shipyard","MarketID":42,"StationName":"Port A","StarSystem":"Test A","PriceList":[{"ShipType":"adder"}]}"""),
+            JObject.Parse("""{"timestamp":"2026-11-10T12:00:01Z","event":"Market","MarketID":3228342528,"StationName":"Port A","StarSystem":"Test A","Items":[]}"""),
+            JObject.Parse("""{"timestamp":"2026-11-10T12:00:02Z","event":"Outfitting","MarketID":3228342528,"StationName":"Port A","StarSystem":"Test A","Items":[{"id":100,"Name":"hpt_beamlaser_fixed_small","BuyPrice":5000}]}"""),
+            JObject.Parse("""{"timestamp":"2026-11-10T12:00:03Z","event":"Outfitting","MarketID":3228342529,"StationName":"Port B","StarSystem":"Test A","Items":[{"Name":"hpt_beamlaser_fixed_small"}]}"""),
+            JObject.Parse("""{"timestamp":"2026-11-10T12:00:04Z","event":"Shipyard","MarketID":3228342528,"StationName":"Port A","StarSystem":"Test A","PriceList":[{"ShipType":"adder"}]}"""),
         };
 
         using (var first = outbox(
@@ -113,6 +113,100 @@ public sealed class EddnOutboxTests
             ],
             deliveredSchemas);
         Assert.Equal(0, restarted.pendingCount);
+        Assert.False(Directory.Exists(storePath(path)));
+    }
+
+    [Fact]
+    public async Task StaleStationSnapshotsExpireWhileDelayedExplorationReportsPersist()
+    {
+        using var folder = new TemporaryFolder();
+        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+        var start = DateTimeOffset.Parse("2026-11-10T12:00:00Z");
+        var now = start;
+        var header = EddnTransportTests.header();
+
+        var marketMessage = JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:00Z","systemName":"Test A","stationName":"Port A","marketId":3228342528,"commodities":[],"horizons":true,"odyssey":true}
+            """);
+        var scanMessage = JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:00Z","event":"Scan","StarSystem":"Test A","SystemAddress":123,"StarPos":[1,2,3],"BodyName":"Test A 1","BodyID":1,"horizons":true,"odyssey":true}
+            """);
+        var navRouteMessage = JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:00Z","event":"NavRoute","Route":[{"StarSystem":"Test A","SystemAddress":123,"StarPos":[1,2,3],"StarClass":"K"}],"horizons":true,"odyssey":true}
+            """);
+
+        using (var first = outbox(
+            path,
+            EddnTransportTests.createTransport(_ => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))),
+            () => now))
+        {
+            first.setEnabled(true, discardPendingWhenDisabled: false);
+            Assert.True(first.enqueue(EddnTransport.prepare(
+                marketMessage, "https://eddn.edcd.io/schemas/commodity/3", header, start)));
+            Assert.True(first.enqueue(EddnTransport.prepare(
+                scanMessage, "https://eddn.edcd.io/schemas/journal/1", header, start.AddSeconds(1))));
+            Assert.True(first.enqueue(EddnTransport.prepare(
+                navRouteMessage, "https://eddn.edcd.io/schemas/navroute/1", header, start.AddSeconds(2))));
+            Assert.Equal(3, first.pendingCount);
+        }
+
+        // Advance clock by 12 hours: station snapshot expires on restart load, exploration & navroute remain intact.
+        now = start.AddHours(12);
+        var deliveredSchemas = new List<string?>();
+        using var restarted = outbox(
+            path,
+            EddnTransportTests.createTransport(async request =>
+            {
+                deliveredSchemas.Add(await readSchemaRef(request));
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }),
+            () => now);
+        restarted.setEnabled(true, discardPendingWhenDisabled: false);
+
+        Assert.Equal(2, restarted.pendingCount);
+        await restarted.processDue(ct);
+
+        Assert.Equal(
+            [
+                "https://eddn.edcd.io/schemas/journal/1",
+                "https://eddn.edcd.io/schemas/navroute/1",
+            ],
+            deliveredSchemas);
+        Assert.Equal(0, restarted.pendingCount);
+    }
+
+    [Fact]
+    public async Task StaleStationSnapshotExpiresDuringActiveQueueProcessing()
+    {
+        using var folder = new TemporaryFolder();
+        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+        var start = DateTimeOffset.Parse("2026-11-10T12:00:00Z");
+        var now = start;
+        var calls = 0;
+
+        using var queue = outbox(
+            path,
+            EddnTransportTests.createTransport(_ =>
+            {
+                calls++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+            }),
+            () => now);
+        queue.setEnabled(true, discardPendingWhenDisabled: false);
+        Assert.True(queue.enqueue(EddnTransport.prepare(
+            JObject.Parse("""{"timestamp":"2026-11-10T12:00:00Z","systemName":"Test A","stationName":"Port A","marketId":3228342528,"modules":["Hpt_beamlaser_fixed_small"],"horizons":true}"""),
+            "https://eddn.edcd.io/schemas/outfitting/2",
+            EddnTransportTests.header(),
+            start)));
+
+        now = start.AddMinutes(56);
+        await queue.processDue(ct);
+
+        Assert.Equal(0, calls);
+        Assert.Equal(0, queue.pendingCount);
         Assert.False(Directory.Exists(storePath(path)));
     }
 
@@ -334,7 +428,7 @@ public sealed class EddnOutboxTests
     }
 
     [Fact]
-    public async Task QueuedLegacyTestSchemaIsNormalizedToLiveOnLoadAndUpload()
+    public async Task QueuedTestSchemaIsQuarantinedInsteadOfPromotedToLive()
     {
         using var folder = new TemporaryFolder();
         var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
@@ -345,20 +439,23 @@ public sealed class EddnOutboxTests
         item.schemaRef = "https://eddn.edcd.io/schemas/dockinggranted/1/test";
         writeQueued(store, item);
 
-        string? uploadedSchema = null;
+        var calls = 0;
         using var queue = outbox(
             path,
-            EddnTransportTests.createTransport(async request =>
+            EddnTransportTests.createTransport(_ =>
             {
-                uploadedSchema = await readSchemaRef(request);
-                return new HttpResponseMessage(HttpStatusCode.OK);
+                calls++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
             }),
             () => now);
         queue.setEnabled(true, discardPendingWhenDisabled: false);
 
         await queue.processDue(ct);
 
-        Assert.Equal("https://eddn.edcd.io/schemas/dockinggranted/1", uploadedSchema);
+        Assert.Equal(0, calls);
+        Assert.Equal(0, queue.pendingCount);
+        Assert.Empty(Directory.GetFiles(store, "*.json"));
+        Assert.Single(Directory.GetFiles(store, "*.bad-*"));
     }
 
     [Fact]

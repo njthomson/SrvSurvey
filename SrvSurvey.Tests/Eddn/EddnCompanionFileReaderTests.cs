@@ -31,6 +31,32 @@ public sealed class EddnCompanionFileReaderTests
 
         Assert.True(result.isSuccess, result.error);
         Assert.Equal(42, result.content!.Value<long>("MarketID"));
+        Assert.Equal(JTokenType.String, result.content["timestamp"]!.Type);
+        Assert.Equal("2026-07-28T12:00:01Z", result.content.Value<string>("timestamp"));
+    }
+
+    [Fact]
+    public async Task HandlesNoMarketSentinelWithoutThrowing()
+    {
+        using var folder = new TemporaryFolder();
+        await File.WriteAllTextAsync(
+            Path.Combine(folder.path, "Market.json"),
+            """
+            {"timestamp":"2026-07-28T12:00:01Z","event":"Market","MarketID":18446744073709551615,"Items":[]}
+            """,
+            ct);
+        var notification = JObject.Parse(
+            """
+            {"timestamp":"2026-07-28T12:00:00Z","event":"Market","MarketID":18446744073709551615}
+            """);
+
+        var result = await EddnCompanionFileReader.read(
+            folder.path,
+            notification,
+            ct,
+            retrySchedule: []);
+
+        Assert.True(result.isSuccess, result.error);
     }
 
     [Theory]

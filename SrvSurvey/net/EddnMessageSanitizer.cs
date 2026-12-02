@@ -1,5 +1,6 @@
 using Newtonsoft.Json.Linq;
 using System.Globalization;
+using System.Numerics;
 using System.Text.RegularExpressions;
 
 namespace SrvSurvey.net
@@ -24,7 +25,18 @@ namespace SrvSurvey.net
         string? trackedBodyName = null,
         int? trackedBodyId = null,
         string? trackedBodyType = null,
-        EddnStatusSnapshot? status = null);
+        EddnStatusSnapshot? status = null,
+        bool isLegacy = false);
+
+    internal enum MarketIdStatus
+    {
+        Missing,
+        Valid,
+        NoMarketSentinel,
+        Invalid,
+    }
+
+    internal readonly record struct MarketIdInfo(MarketIdStatus status, long value = 0);
 
     internal sealed record EddnPreparedMessage(
         string eventName,
@@ -40,6 +52,9 @@ namespace SrvSurvey.net
         private const string schemaRoot = "https://eddn.edcd.io/schemas/";
         private const string horizonsSku = "ELITE_HORIZONS_V_PLANETARY_LANDINGS";
         private const string temporaryStationReason = "the station is a temporary Operations instance";
+        private const string invalidMarketIdReason = "the station MarketID was outside persistent galaxy bounds";
+        private const long temporaryMarketIdMin = 127_000_000;
+        private const long temporaryMarketIdMax = 127_999_999;
         private static readonly TimeSpan regexTimeout = TimeSpan.FromSeconds(1);
 
         private static readonly HashSet<string> genericEvents = new(StringComparer.Ordinal)
@@ -61,19 +76,75 @@ namespace SrvSurvey.net
             "NavRoute",
         };
 
+        // Top-level properties disallowed by EDDN journal-v1.0.json across all journal/1 events.
+        private static readonly string[] journalDisallowedKeys =
+        [
+            "ActiveFine",
+            "CockpitBreach",
+            "BoostUsed",
+            "FuelLevel",
+            "FuelUsed",
+            "JumpDist",
+            "Latitude",
+            "Longitude",
+            "Wanted",
+            "IsNewEntry",
+            "NewTraitsDiscovered",
+            "Traits",
+            "VoucherAmount",
+        ];
+
+        // Commander-specific keys forbidden at any depth by EDDN Developers.md (GEN-034).
+        private static readonly HashSet<string> personalDataKeys = new(StringComparer.Ordinal)
+        {
+            "FID",
+            "Commander",
+            "Credits",
+            "Loan",
+            "ShipID",
+            "ShipName",
+            "ShipIdent",
+            "FuelCapacity",
+            "Reputation",
+            "MyReputation",
+            "Wanted",
+            "ActiveFine",
+            "Bounty",
+        };
+
         private static readonly Regex canonicalCommodityName = new(
             @"^\$(.+)_name;$",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
             regexTimeout);
 
         private static readonly Regex moduleName = new(
-            @"^Hpt_|^Int_|Armour_",
+            @"^Hpt_|^Int_|(?<=_)Armour_",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
             regexTimeout);
 
         internal static bool isCompanionEvent(string? eventName)
         {
             return eventName != null && companionEvents.Contains(eventName);
+        }
+
+        internal static bool isValidStarPosition(string? systemName, double[]? starPosition)
+        {
+            if (starPosition is not { Length: 3 }
+                || starPosition.Any(value => !double.IsFinite(value)))
+            {
+                return false;
+            }
+
+            // [0, 0, 0] is only valid for Sol; elsewhere it is an uninitialized placeholder (GEN-032).
+            if (starPosition[0] == 0
+                && starPosition[1] == 0
+                && starPosition[2] == 0
+                && !string.Equals(systemName, "Sol", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            return true;
         }
 
         internal static EddnLocationContext? getLocation(JObject raw)
@@ -85,20 +156,17 @@ namespace SrvSurvey.net
                 return null;
 
             var systemName = raw.Value<string>("StarSystem");
-            var systemAddress = raw.Value<long?>("SystemAddress");
-            var position = raw["StarPos"] as JArray;
             if (string.IsNullOrWhiteSpace(systemName)
-                || systemAddress is not > 0
-                || position?.Count != 3
-                || position.Any(value => value.Type is not (JTokenType.Float or JTokenType.Integer)))
+                || !tryReadPositiveInt64(raw["SystemAddress"], out var systemAddress)
+                || !tryGetValidStarPosition(raw["StarPos"], systemName, out var starPosition))
             {
                 return null;
             }
 
             return new EddnLocationContext(
                 systemName,
-                systemAddress.Value,
-                position.Values<double>().ToArray());
+                systemAddress,
+                starPosition!);
         }
 
         internal static bool tryBuildJournal(
@@ -118,8 +186,8 @@ namespace SrvSurvey.net
                 return false;
             }
 
-            if (isTemporaryStation(raw))
-                return fail(temporaryStationReason, out prepared, out reason);
+            if (!tryValidateMarketId(raw, requirePersistentMarket: false, out reason))
+                return fail(reason, out prepared, out reason);
 
             if (genericEvents.Contains(eventName))
                 return tryBuildGenericJournal(raw, context, out prepared, out reason);
@@ -136,6 +204,8 @@ namespace SrvSurvey.net
                         "timestamp", "event", "System", "SystemAddress", "EntryID", "Name",
                         "Region", "Category", "Latitude", "Longitude", "SubCategory",
                         "NearestDestination", "VoucherAmount", "Traits", "BodyID", "BodyName");
+                    removeBlankString(message, "BodyName");
+                    removeInvalidOptionalLatLong(message);
                     message["StarPos"] = position(context.location!);
                     addFlags(message, context);
 
@@ -174,6 +244,8 @@ namespace SrvSurvey.net
                     message = select(raw,
                         "timestamp", "event", "ScanType", "Genus", "Species", "Variant",
                         "SystemAddress", "BodyName");
+                    removeBlankString(message, "BodyName");
+                    removeBlankString(message, "Variant");
                     message["StarSystem"] = context.location!.systemName;
                     message["StarPos"] = position(context.location);
                     message["BodyID"] = bodyId.Value;
@@ -197,6 +269,8 @@ namespace SrvSurvey.net
                         "BodyName", "Latitude", "Longitude", "StationGovernment",
                         "StationAllegiance", "StationEconomies", "StationFaction",
                         "StationServices", "StationEconomy");
+                    if (!hasValidRequiredLatLong(message))
+                        return fail("ApproachSettlement coordinates were missing or out of range", out prepared, out reason);
                     message["StarSystem"] = context.location!.systemName;
                     message["StarPos"] = position(context.location);
                     addFlags(message, context);
@@ -275,8 +349,8 @@ namespace SrvSurvey.net
                     return false;
             }
 
-            removeLocalised(message);
-            removeNulls(message);
+            sanitizeToken(message);
+            normalizeTimestampToUtc(message);
             if (eventName == "CodexEntry"
                 && !hasValidCodexStrings(message, out reason))
             {
@@ -300,10 +374,15 @@ namespace SrvSurvey.net
             ArgumentNullException.ThrowIfNull(context);
 
             prepared = null;
-            if (isTemporaryStation(companion))
-                return fail(temporaryStationReason, out prepared, out reason);
-
             var eventName = companion.Value<string>("event");
+            if (!tryValidateMarketId(
+                    companion,
+                    requirePersistentMarket: eventName is "Market" or "Outfitting" or "Shipyard" or "FCMaterials",
+                    out reason))
+            {
+                return fail(reason, out prepared, out reason);
+            }
+
             JObject message;
             string schema;
             switch (eventName)
@@ -338,7 +417,8 @@ namespace SrvSurvey.net
                     return false;
             }
 
-            removeNulls(message);
+            sanitizeToken(message);
+            normalizeTimestampToUtc(message);
             if (!hasRequiredFields(message, eventName, out reason))
                 return false;
 
@@ -353,7 +433,8 @@ namespace SrvSurvey.net
             bool? horizons,
             bool? odyssey,
             out EddnPreparedMessage? prepared,
-            out string reason)
+            out string reason,
+            bool isLegacy = false)
         {
             ArgumentNullException.ThrowIfNull(pendingSignals);
             prepared = null;
@@ -362,7 +443,7 @@ namespace SrvSurvey.net
                 reason = "the signal batch was empty";
                 return false;
             }
-            if (location == null)
+            if (location == null || !isValidStarPosition(location.systemName, location.starPosition))
             {
                 reason = "the system location for the signal batch was unknown";
                 return false;
@@ -371,7 +452,8 @@ namespace SrvSurvey.net
             var signals = new JArray();
             foreach (var raw in pendingSignals)
             {
-                if (raw.Value<long?>("SystemAddress") != location.systemAddress
+                if (!tryReadPositiveInt64(raw["SystemAddress"], out var signalAddress)
+                    || signalAddress != location.systemAddress
                     || raw.Value<string>("USSType") == "$USS_Type_MissionTarget;")
                 {
                     continue;
@@ -381,7 +463,7 @@ namespace SrvSurvey.net
                     "timestamp", "SignalName", "SignalType", "IsStation", "USSType",
                     "SpawningState", "SpawningFaction", "SpawningPower", "OpposingPower",
                     "ThreatLevel");
-                removeLocalised(signal);
+                normalizeTimestampToUtc(signal);
                 if (hasValue(signal, "timestamp") && hasValue(signal, "SignalName"))
                     signals.Add(signal);
             }
@@ -401,8 +483,8 @@ namespace SrvSurvey.net
                 ["StarPos"] = position(location),
                 ["signals"] = signals,
             };
-            addFlags(message, new EddnMessageContext(location, horizons, odyssey));
-            removeNulls(message);
+            addFlags(message, new EddnMessageContext(location, horizons, odyssey, isLegacy: isLegacy));
+            sanitizeToken(message);
 
             prepared = new EddnPreparedMessage(
                 "FSSSignalDiscovered",
@@ -420,6 +502,12 @@ namespace SrvSurvey.net
         {
             prepared = null;
             var eventName = raw.Value<string>("event")!;
+            if (!context.horizons.HasValue)
+            {
+                reason = "the journal/1 horizons expansion flag was unknown";
+                return false;
+            }
+
             if (!hasMatchingLocation(raw, context,
                     eventName is "FSDJump" or "CarrierJump" or "Location" or "Docked" or "Scan"
                         ? "StarSystem"
@@ -430,37 +518,24 @@ namespace SrvSurvey.net
             }
 
             var message = new JObject(raw);
-            removeLocalised(message);
-            switch (eventName)
+            remove(message, journalDisallowedKeys);
+            removeFactionPersonalData(message);
+            sanitizeToken(message, stripPersonalData: true);
+            if (eventName == "Docked"
+                && !message.ContainsKey("Body")
+                && context.trackedBodyType == "Planet"
+                && !string.IsNullOrWhiteSpace(context.trackedBodyName))
             {
-                case "Docked":
-                    remove(message, "Wanted", "ActiveFine", "CockpitBreach");
-                    if (!message.ContainsKey("Body")
-                        && context.trackedBodyType == "Planet"
-                        && !string.IsNullOrWhiteSpace(context.trackedBodyName))
-                    {
-                        message["Body"] = context.trackedBodyName;
-                        message["BodyType"] = "Planet";
-                    }
-                    break;
-
-                case "FSDJump":
-                case "CarrierJump":
-                    remove(message,
-                        "Wanted", "BoostUsed", "FuelLevel", "FuelUsed", "JumpDist");
-                    removeFactionPersonalData(message);
-                    break;
-
-                case "Location":
-                    remove(message, "Wanted", "Latitude", "Longitude");
-                    removeFactionPersonalData(message);
-                    break;
+                message["Body"] = context.trackedBodyName;
+                message["BodyType"] = "Planet";
             }
 
-            message["StarSystem"] ??= context.location!.systemName;
-            message["StarPos"] ??= position(context.location!);
+            if (!hasValue(message, "StarSystem"))
+                message["StarSystem"] = context.location!.systemName;
+            if (!tryGetValidStarPosition(message["StarPos"], message.Value<string>("StarSystem"), out _))
+                message["StarPos"] = position(context.location!);
             addFlags(message, context);
-            removeNulls(message);
+            normalizeTimestampToUtc(message);
             if (!hasRequiredFields(message, eventName, out reason))
                 return false;
 
@@ -475,6 +550,7 @@ namespace SrvSurvey.net
         private static JObject buildCommodity(JObject source, EddnMessageContext context)
         {
             var commodities = new List<JObject>();
+            var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var item in source["Items"] as JArray ?? [])
             {
                 if (item is not JObject commodity
@@ -487,7 +563,12 @@ namespace SrvSurvey.net
                 }
 
                 var name = canonicalCommodity(commodity.Value<string>("Name"));
-                if (string.IsNullOrWhiteSpace(name)) continue;
+                if (string.IsNullOrWhiteSpace(name)
+                    || name.Equals("drones", StringComparison.OrdinalIgnoreCase)
+                    || !seenNames.Add(name))
+                {
+                    continue;
+                }
                 var output = new JObject
                 {
                     ["name"] = name,
@@ -499,12 +580,16 @@ namespace SrvSurvey.net
                     ["demand"] = commodity.Value<int?>("Demand"),
                     ["demandBracket"] = commodity["DemandBracket"]?.DeepClone(),
                 };
-                if (new[]
-                    {
-                        "name", "meanPrice", "buyPrice", "stock", "stockBracket",
-                        "sellPrice", "demand", "demandBracket",
-                    }.Any(field => !hasValue(output, field)))
+                if (!hasValue(output, "name")
+                    || !hasValue(output, "meanPrice")
+                    || !hasValue(output, "buyPrice")
+                    || !hasValue(output, "stock")
+                    || !hasValue(output, "sellPrice")
+                    || !hasValue(output, "demand")
+                    || !isValidBracket(output["stockBracket"])
+                    || !isValidBracket(output["demandBracket"]))
                 {
+                    seenNames.Remove(name);
                     continue;
                 }
                 var statusFlags = new JArray();
@@ -530,7 +615,6 @@ namespace SrvSurvey.net
             if (!string.IsNullOrWhiteSpace(access))
                 message["carrierDockingAccess"] = access;
             addFlags(message, context);
-            removeNulls(message);
             return message;
         }
 
@@ -575,11 +659,10 @@ namespace SrvSurvey.net
                         .ThenBy(value => value.Value<long>("id")))
                     : new JArray(modules.OrderBy(value => value, StringComparer.Ordinal)),
             };
-            addFlags(message, context with
-            {
-                horizons = source.Value<bool?>("Horizons") ?? context.horizons,
-            });
-            removeNulls(message);
+            addFlags(
+                message,
+                context with { horizons = source.Value<bool?>("Horizons") ?? context.horizons },
+                allowOdysseyWithoutHorizons: true);
             return message;
         }
 
@@ -609,15 +692,48 @@ namespace SrvSurvey.net
             return true;
         }
 
-        private static bool isTemporaryStation(JObject source) =>
-            source.Value<long?>("MarketID") is >= 127000000 and <= 127999999;
+        internal static MarketIdInfo readMarketId(JObject source)
+        {
+            var token = source["MarketID"] ?? source["marketId"];
+            if (token == null || token.Type == JTokenType.Null)
+                return new MarketIdInfo(MarketIdStatus.Missing);
+
+            if (!tryReadInt64(token, out var value, out var isUInt64Max))
+                return new MarketIdInfo(MarketIdStatus.Invalid);
+
+            return isUInt64Max
+                ? new MarketIdInfo(MarketIdStatus.NoMarketSentinel)
+                : new MarketIdInfo(MarketIdStatus.Valid, value);
+        }
+
+        private static bool tryValidateMarketId(
+            JObject source,
+            bool requirePersistentMarket,
+            out string reason)
+        {
+            var marketId = readMarketId(source);
+            switch (marketId.status)
+            {
+                case MarketIdStatus.Missing:
+                    reason = string.Empty;
+                    return true;
+                case MarketIdStatus.NoMarketSentinel:
+                    reason = requirePersistentMarket ? invalidMarketIdReason : string.Empty;
+                    return !requirePersistentMarket;
+                case MarketIdStatus.Valid when marketId.value is >= temporaryMarketIdMin and <= temporaryMarketIdMax:
+                    reason = temporaryStationReason;
+                    return false;
+                case MarketIdStatus.Valid when marketId.value >= temporaryMarketIdMin:
+                    reason = string.Empty;
+                    return true;
+                default:
+                    reason = invalidMarketIdReason;
+                    return false;
+            }
+        }
 
         internal static DateTimeOffset? getEventTimestamp(JObject source) =>
-            DateTimeOffset.TryParse(
-                source.Value<string>("timestamp"),
-                CultureInfo.InvariantCulture,
-                DateTimeStyles.AssumeUniversal,
-                out var timestamp)
+            tryParseTimestampToken(source["timestamp"], out var timestamp)
                 ? timestamp
                 : null;
 
@@ -634,10 +750,7 @@ namespace SrvSurvey.net
                 && eventTimestamp.HasValue
                 && status.timestamp == eventTimestamp
                 && status.hasLatLong
-                && double.IsFinite(status.latitude)
-                && status.latitude is >= -90 and <= 90
-                && double.IsFinite(status.longitude)
-                && status.longitude is >= -180 and <= 180)
+                && isValidLatLong(status.latitude, status.longitude))
             {
                 message["Latitude"] = status.latitude;
                 message["Longitude"] = status.longitude;
@@ -647,7 +760,8 @@ namespace SrvSurvey.net
         private static JObject buildShipyard(JObject source, EddnMessageContext context)
         {
             var ships = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var item in source["PriceList"] as JArray ?? [])
+            var priceList = source["PriceList"] as JArray ?? source["Pricelist"] as JArray ?? [];
+            foreach (var item in priceList)
             {
                 if (item is not JObject ship) continue;
                 var type = ship.Value<string>("ShipType");
@@ -664,11 +778,10 @@ namespace SrvSurvey.net
             };
             if (source.Value<bool?>("AllowCobraMkIV") is bool allowCobra)
                 message["allowCobraMkIV"] = allowCobra;
-            addFlags(message, context with
-            {
-                horizons = source.Value<bool?>("Horizons") ?? context.horizons,
-            });
-            removeNulls(message);
+            addFlags(
+                message,
+                context with { horizons = source.Value<bool?>("Horizons") ?? context.horizons },
+                allowOdysseyWithoutHorizons: true);
             return message;
         }
 
@@ -702,17 +815,28 @@ namespace SrvSurvey.net
         private static JObject buildNavRoute(JObject source, EddnMessageContext context)
         {
             var route = new JArray();
+            long? previousAddress = null;
             foreach (var item in source["Route"] as JArray ?? [])
             {
                 if (item is not JObject waypoint) continue;
                 var output = select(
                     waypoint,
                     "StarSystem", "SystemAddress", "StarPos", "StarClass");
-                if (new[] { "StarSystem", "SystemAddress", "StarPos", "StarClass" }
-                    .All(field => hasValue(output, field)))
+                var systemName = output.Value<string>("StarSystem");
+                if (!hasValue(output, "StarSystem")
+                    || !hasValue(output, "StarClass")
+                    || !tryReadPositiveInt64(output["SystemAddress"], out var systemAddress)
+                    || !tryGetValidStarPosition(output["StarPos"], systemName, out _))
                 {
-                    route.Add(output);
+                    continue;
                 }
+
+                // Avoid repeated consecutive hops (NAV-002).
+                if (previousAddress == systemAddress)
+                    continue;
+
+                previousAddress = systemAddress;
+                route.Add(output);
             }
 
             var message = select(source, "timestamp", "event");
@@ -728,7 +852,9 @@ namespace SrvSurvey.net
         {
             var location = context.location;
             if (location == null
-                || raw.Value<long?>("SystemAddress") != location.systemAddress)
+                || !isValidStarPosition(location.systemName, location.starPosition)
+                || !tryReadPositiveInt64(raw["SystemAddress"], out var systemAddress)
+                || systemAddress != location.systemAddress)
             {
                 return false;
             }
@@ -772,7 +898,7 @@ namespace SrvSurvey.net
                 return false;
             }
 
-            if (eventName is "Outfitting" or "Shipyard"
+            if (eventName is "Outfitting" or "Shipyard" or "NavRoute" or "FSSBodySignals"
                 && message[required.Last()] is JArray array
                 && array.Count == 0)
             {
@@ -817,20 +943,40 @@ namespace SrvSurvey.net
                     || !string.IsNullOrWhiteSpace(value.Value<string>()));
         }
 
+        private static bool isValidBracket(JToken? token)
+        {
+            if (token == null) return false;
+            if (token.Type == JTokenType.String)
+                return token.Value<string>() == string.Empty;
+            return tryReadInt64(token, out var level, out var isUInt64Max)
+                && !isUInt64Max
+                && level is >= 0 and <= 3;
+        }
+
         private static JObject select(JObject source, params string[] names)
         {
             var result = new JObject();
             foreach (var name in names)
                 if (source[name] is { Type: not JTokenType.Null } value)
                     result[name] = value.DeepClone();
-            removeLocalised(result);
+            sanitizeToken(result);
             return result;
         }
 
-        private static void addFlags(JObject message, EddnMessageContext context)
+        private static void addFlags(
+            JObject message,
+            EddnMessageContext context,
+            bool allowOdysseyWithoutHorizons = false)
         {
             if (context.horizons.HasValue) message["horizons"] = context.horizons.Value;
-            if (context.odyssey.HasValue) message["odyssey"] = context.odyssey.Value;
+            if (!context.isLegacy
+                && context.odyssey.HasValue
+                && (allowOdysseyWithoutHorizons
+                    || context.odyssey.Value == false
+                    || context.horizons != false))
+            {
+                message["odyssey"] = context.odyssey.Value;
+            }
         }
 
         private static JArray position(EddnLocationContext location)
@@ -862,21 +1008,202 @@ namespace SrvSurvey.net
                     "HappiestSystem", "HomeSystem", "MyReputation", "SquadronFaction");
         }
 
+        private static void removeBlankString(JObject obj, string name)
+        {
+            if (obj[name]?.Type == JTokenType.String
+                && string.IsNullOrWhiteSpace(obj.Value<string>(name)))
+            {
+                obj.Remove(name);
+            }
+        }
+
+        private static bool isValidLatLong(double latitude, double longitude) =>
+            double.IsFinite(latitude)
+            && latitude is >= -90 and <= 90
+            && double.IsFinite(longitude)
+            && longitude is >= -180 and <= 180;
+
+        private static bool tryReadFiniteNumber(JToken? token, out double number)
+        {
+            number = 0;
+            if (token == null || token.Type is not (JTokenType.Float or JTokenType.Integer))
+                return false;
+
+            try
+            {
+                number = token.Value<double>();
+                return double.IsFinite(number);
+            }
+            catch (Exception ex) when (ex is OverflowException or InvalidCastException or FormatException)
+            {
+                return false;
+            }
+        }
+
+        private static bool hasValidRequiredLatLong(JObject message) =>
+            tryReadFiniteNumber(message["Latitude"], out var lat)
+            && tryReadFiniteNumber(message["Longitude"], out var lon)
+            && isValidLatLong(lat, lon);
+
+        private static void removeInvalidOptionalLatLong(JObject message)
+        {
+            var hasLat = message.ContainsKey("Latitude");
+            var hasLon = message.ContainsKey("Longitude");
+            if (!hasLat && !hasLon) return;
+
+            var latValid = !hasLat
+                || (tryReadFiniteNumber(message["Latitude"], out var lat) && lat is >= -90 and <= 90);
+            var lonValid = !hasLon
+                || (tryReadFiniteNumber(message["Longitude"], out var lon) && lon is >= -180 and <= 180);
+            if (!latValid || !lonValid)
+            {
+                message.Remove("Latitude");
+                message.Remove("Longitude");
+            }
+        }
+
+        private static bool tryReadInt64(
+            JToken? token,
+            out long result,
+            out bool isUInt64Max)
+        {
+            result = 0;
+            isUInt64Max = false;
+            if (token is not JValue value || token.Type != JTokenType.Integer)
+                return false;
+
+            switch (value.Value)
+            {
+                case long l:
+                    result = l;
+                    return true;
+                case int i:
+                    result = i;
+                    return true;
+                case ulong u when u == ulong.MaxValue:
+                    isUInt64Max = true;
+                    return true;
+                case ulong u when u <= long.MaxValue:
+                    result = (long)u;
+                    return true;
+                case BigInteger big when big == ulong.MaxValue:
+                    isUInt64Max = true;
+                    return true;
+                case BigInteger big when big >= long.MinValue && big <= long.MaxValue:
+                    result = (long)big;
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        private static bool tryReadPositiveInt64(JToken? token, out long result) =>
+            tryReadInt64(token, out result, out var isUInt64Max)
+            && !isUInt64Max
+            && result > 0;
+
+        private static bool tryGetValidStarPosition(
+            JToken? token,
+            string? systemName,
+            out double[]? coords)
+        {
+            coords = null;
+            if (token is not JArray array || array.Count != 3)
+                return false;
+
+            var values = new double[3];
+            for (var i = 0; i < 3; i++)
+            {
+                if (!tryReadFiniteNumber(array[i], out values[i]))
+                    return false;
+            }
+
+            if (!isValidStarPosition(systemName, values))
+                return false;
+
+            coords = values;
+            return true;
+        }
+
+        private static bool tryParseTimestampToken(JToken? token, out DateTimeOffset timestamp)
+        {
+            timestamp = default;
+            if (token == null || token.Type == JTokenType.Null)
+                return false;
+
+            if (token is JValue value)
+            {
+                if (value.Value is DateTime dt)
+                {
+                    timestamp = dt.Kind == DateTimeKind.Local
+                        ? new DateTimeOffset(dt.ToUniversalTime())
+                        : new DateTimeOffset(DateTime.SpecifyKind(dt, DateTimeKind.Utc));
+                    return true;
+                }
+
+                if (value.Value is DateTimeOffset dto)
+                {
+                    timestamp = dto.ToUniversalTime();
+                    return true;
+                }
+            }
+
+            return token.Type == JTokenType.String
+                && DateTimeOffset.TryParse(
+                    token.Value<string>(),
+                    CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
+                    out timestamp);
+        }
+
+        private static void normalizeTimestampToUtc(JObject obj)
+        {
+            var token = obj["timestamp"];
+            if (token == null || token.Type == JTokenType.Null)
+                return;
+
+            if (token.Type == JTokenType.String)
+            {
+                var rawText = token.Value<string>();
+                if (!string.IsNullOrWhiteSpace(rawText)
+                    && (rawText.EndsWith('Z')
+                        || rawText.EndsWith('z')
+                        || rawText.EndsWith("+00:00", StringComparison.Ordinal)))
+                {
+                    return;
+                }
+            }
+
+            if (tryParseTimestampToken(token, out var utc))
+            {
+                var formatted = utc.Ticks % TimeSpan.TicksPerSecond == 0
+                    ? utc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)
+                    : utc.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF'Z'", CultureInfo.InvariantCulture);
+                obj["timestamp"] = formatted;
+            }
+        }
+
         private static void remove(JObject message, params string[] names)
         {
             foreach (var name in names) message.Remove(name);
         }
 
-        private static void removeNulls(JToken token)
+        private static void sanitizeToken(JToken? token, bool stripPersonalData = false)
         {
-            if (token is JObject message)
+            if (token is JObject obj)
             {
-                foreach (var property in message.Properties().ToArray())
+                foreach (var property in obj.Properties().ToArray())
                 {
-                    if (property.Value.Type == JTokenType.Null)
+                    if (property.Value.Type == JTokenType.Null
+                        || property.Name.EndsWith("_Localised", StringComparison.Ordinal)
+                        || (stripPersonalData && personalDataKeys.Contains(property.Name)))
+                    {
                         property.Remove();
+                    }
                     else
-                        removeNulls(property.Value);
+                    {
+                        sanitizeToken(property.Value, stripPersonalData);
+                    }
                 }
             }
             else if (token is JArray array)
@@ -886,26 +1213,8 @@ namespace SrvSurvey.net
                     if (item.Type == JTokenType.Null)
                         item.Remove();
                     else
-                        removeNulls(item);
+                        sanitizeToken(item, stripPersonalData);
                 }
-            }
-        }
-
-        private static void removeLocalised(JToken? token)
-        {
-            if (token is JObject obj)
-            {
-                foreach (var property in obj.Properties().ToArray())
-                {
-                    if (property.Name.EndsWith("_Localised", StringComparison.Ordinal))
-                        property.Remove();
-                    else
-                        removeLocalised(property.Value);
-                }
-            }
-            else if (token is JArray array)
-            {
-                foreach (var item in array) removeLocalised(item);
             }
         }
 
