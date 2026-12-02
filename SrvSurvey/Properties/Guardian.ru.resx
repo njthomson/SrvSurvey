@@ -63,134 +63,167 @@
   <data name="Alpha">
     <value>Альфа</value>
     <comment>Guardian Ruins type</comment>
+    <source>Alpha</source>
   </data>
   <data name="Beta">
     <value>Бета</value>
     <comment>Guardian Ruins type</comment>
+    <source>Beta</source>
   </data>
   <data name="BluePrintFighter">
     <value>Истребитель</value>
     <comment>Blue print for a Fighter</comment>
+    <source>Fighter</source>
   </data>
   <data name="BluePrintModule">
     <value>Модуль</value>
     <comment>Blue print for a Module</comment>
+    <source>Module</source>
   </data>
   <data name="BluePrintWeapon">
     <value>Оружие</value>
     <comment>Blue print for a Weapon</comment>
+    <source>Weapon</source>
   </data>
   <data name="Gamma">
     <value>Гамма</value>
     <comment>Guardian Ruins type</comment>
+    <source>Gamma</source>
   </data>
   <data name="ItemBasilisk">
     <value>Василиск</value>
     <comment>An item to match obelisk symbols, needed for a Ram Tah mission</comment>
+    <source>Basilisk</source>
   </data>
   <data name="ItemCasket">
     <value>Шкатулка</value>
     <comment>An item to match obelisk symbols, needed for a Ram Tah mission</comment>
+    <source>Casket</source>
   </data>
   <data name="ItemCyclops">
     <value>Циклоп</value>
     <comment>An item to match obelisk symbols, needed for a Ram Tah mission</comment>
+    <source>Cyclops</source>
   </data>
   <data name="ItemLink">
     <value>Звено</value>
     <comment>An item to match obelisk symbols, needed for a Ram Tah mission</comment>
+    <source>Link</source>
   </data>
   <data name="ItemMedusa">
     <value>Медуза</value>
     <comment>An item to match obelisk symbols, needed for a Ram Tah mission</comment>
+    <source>Medusa</source>
   </data>
   <data name="ItemOrb">
     <value>Сфера</value>
     <comment>An item to match obelisk symbols, needed for a Ram Tah mission</comment>
+    <source>Orb</source>
   </data>
   <data name="ItemProbe">
     <value>Зонд</value>
     <comment>An item to match obelisk symbols, needed for a Ram Tah mission</comment>
+    <source>Probe</source>
   </data>
   <data name="ItemRelic">
     <value>Реликвия</value>
     <comment>An item to match obelisk symbols, needed for a Ram Tah mission</comment>
+    <source>Relic</source>
   </data>
   <data name="ItemSensor">
     <value>Сенсор</value>
     <comment>An item to match obelisk symbols, needed for a Ram Tah mission</comment>
+    <source>Sensor</source>
   </data>
   <data name="ItemTablet">
     <value>Табличка</value>
     <comment>An item to match obelisk symbols, needed for a Ram Tah mission</comment>
+    <source>Tablet</source>
   </data>
   <data name="ItemTotem">
     <value>Тотем</value>
     <comment>An item to match obelisk symbols, needed for a Ram Tah mission</comment>
+    <source>Totem</source>
   </data>
   <data name="ItemUrn">
     <value>Урна</value>
     <comment>An item to match obelisk symbols, needed for a Ram Tah mission</comment>
+    <source>Urn</source>
   </data>
   <data name="LogBiology">
     <value>Биология</value>
     <comment>A category of log received in the first Ram Tah mission.</comment>
+    <source>Biology</source>
   </data>
   <data name="LogCulture">
     <value>Культура</value>
     <comment>A category of log received in the first Ram Tah mission.</comment>
+    <source>Culture</source>
   </data>
   <data name="LogHistory">
     <value>История</value>
     <comment>A category of log received in the first Ram Tah mission.</comment>
+    <source>History</source>
   </data>
   <data name="LogLanguage">
     <value>Язык</value>
     <comment>A category of log received in the first Ram Tah mission.</comment>
+    <source>Language</source>
   </data>
   <data name="LogTechnology">
     <value>Технологии</value>
     <comment>A category of log received in the first Ram Tah mission.</comment>
+    <source>Technology</source>
   </data>
   <data name="POIType_Component">
     <value>Башня с хрупкими панелями</value>
     <comment>Those towers with 3 blastable panels</comment>
+    <source>Component tower</source>
   </data>
   <data name="POIType_Pylon">
     <value>Электромачта</value>
     <comment>The things we shoot to charge up at Guardian structures</comment>
+    <source>Pylon</source>
   </data>
   <data name="Ruins">
     <value>Руины</value>
     <comment>As in a Guardian Ruins site</comment>
+    <source>Ruins</source>
   </data>
   <data name="SitePoiStatus_absent">
     <value>отсутствует</value>
     <comment>Display name for PoiSiteStatus enum</comment>
+    <source>absent</source>
   </data>
   <data name="SitePoiStatus_empty">
     <value>пусто</value>
     <comment>Display name for PoiSiteStatus enum</comment>
+    <source>empty</source>
   </data>
   <data name="SitePoiStatus_present">
     <value>присутствует</value>
     <comment>Display name for PoiSiteStatus enum</comment>
+    <source>present</source>
   </data>
   <data name="SitePoiStatus_unknown">
     <value>неизвестно</value>
     <comment>Display name for PoiSiteStatus enum</comment>
+    <source>unknown</source>
   </data>
   <data name="StatusUnknown">
     <value>неизвестно</value>
     <comment>The status of some site POI</comment>
+    <source>unknown</source>
   </data>
   <data name="Structure">
     <value>Конструкция</value>
     <comment>As in a Guardian Structure site</comment>
+    <source>Structure</source>
   </data>
   <data name="Unknown">
     <!--Machine translated-->
     <value>Неизвестный</value>
     <comment>Guardian site type is unknown</comment>
+    <source>Unknown</source>
   </data>
 </root>

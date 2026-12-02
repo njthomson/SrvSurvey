@@ -67,7 +67,6 @@
     <source>Bearing: {0}</source>
   </data>
   <data name="DistanceTo">
-    <!--Machine translated-->
     <value>Distance: {0}</value>
     <comment>The distance to a lat/long location
 {0} string, a formatted distance in metres</comment>

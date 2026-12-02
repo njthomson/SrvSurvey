@@ -68,60 +68,73 @@
     <!--Machine translated-->
     <value>&amp;Отмена</value>
     <comment>Button text for cancelling some window operation, eg: FormBoxelSearch</comment>
+    <source>&amp;Cancel</source>
   </data>
   <data name="Close">
     <!--Machine translated-->
     <value>&amp;Закрыть</value>
     <comment>Button text for closing some window, eg: FormBoxelSearch</comment>
+    <source>&amp;Close</source>
   </data>
   <data name="FirewallBlocked">
     <value>Похоже, что сетевые вызовы для SrvSurvey блокируются брандмауэром. Это наиболее вероятно при запуске SrvSurvey из папки «Загрузки». Добавление местоположения SrvSurvey в ваш брандмауэр решит эту проблему.\r\n\r\n{0}\r\n\r\nХотели бы вы скопировать это местоположение в буфер обмена?</value>
     <comment>An error message shown when firewalls are causing problems
 {0} string, the folder path to SrvSurvey.exe</comment>
+    <source>It appears network calls for SrvSurvey are being blocked by a firewall. This is more likely when running SrvSurvey from within the Downloads folder. Adding the location of SrvSurvey to your firewall will solve this problem.\r\n\r\n{0}\r\n\r\nWould you like to copy that location to the clipboard?</source>
   </data>
   <data name="FormBoxelSearch_Activate">
     <value>Активировать</value>
     <comment>Used on a button in FormBoxelSearch</comment>
+    <source>Activate</source>
   </data>
   <data name="FormBoxelSearch_Disable">
     <value>Отключить</value>
     <comment>Used on a button in FormBoxelSearch</comment>
+    <source>Disable</source>
   </data>
   <data name="FormBoxelSearch_HideList">
     <value>⏶ Скрыть список</value>
     <comment>Used on a button in FormBoxelSearch</comment>
+    <source>⏶ Hide list</source>
   </data>
   <data name="FormBoxelSearch_NotViableMessage">
     <value>Системное имя не является именем подсектора.</value>
     <comment>Shown in FormBoxelSearch when attempting to boxel search a non generated system name</comment>
+    <source>This is not a boxel generated system name.</source>
   </data>
   <data name="FormBoxelSearch_SearchNotActive">
     <value>Поиск по подсектору не активен.</value>
     <comment>Shown in FormBoxelSearch status var when the feature is not active</comment>
+    <source>Boxel search is not active.</source>
   </data>
   <data name="FormBoxelSearch_ShowList">
     <value>⏷ Показать список</value>
     <comment>Used on a button in FormBoxelSearch</comment>
+    <source>⏷ Show list</source>
   </data>
   <data name="FormBoxelSearch_SpanshUpdated">
     <value>Spansh обновлено: {0}</value>
     <comment>Shown in FormBoxelSearch as notes for a system.
 {0} DateTime, a short formatted date</comment>
+    <source>Spansh updated: {0}</source>
   </data>
   <data name="FormBoxelSearch_SpanshUpdatedBodies">
     <value>Spansh обновлено: {0}, тела: {1}</value>
     <comment>Shown in FormBoxelSearch as notes for a system.
 {0} DateTime, a short formatted date
 {1} int, a count of bodies in that system</comment>
+    <source>Spansh updated: {0}, bodies: {1}</source>
   </data>
   <data name="FormBoxelSearch_UndiscoveredSystem">
     <value>Неоткрытая система</value>
     <comment>Shown in FormBoxelSearch as notes for a system that has not been discovered</comment>
+    <source>Undiscovered system</source>
   </data>
   <data name="FormBoxelSearch_Visited">
     <value>Посещено: {0}</value>
     <comment>Shown in FormBoxelSearch as notes for a system that was just visited
 {0} DateTime, the date and time the system was visited, usually now</comment>
+    <source>Visited: {0}</source>
   </data>
   <data name="FormBoxelSearch_VisitedCounts">
     <value>Завершено {2} из {3} подсекторов, {0} систем из {1} в текущем подсекторе</value>
@@ -130,71 +143,91 @@
 {1} int, total count of systems to be visited
 {2} int, count of boxels searched
 {3} int, total count of boxels to be searched</comment>
+    <source>Completed {2} of {3} boxels, {0} of {1} systems in current boxel</source>
   </data>
   <data name="NetSysData_Bodies">
     <value>Тела</value>
+    <source>Bodies</source>
   </data>
   <data name="NetSysData_DiscoveredAll">
     <value>Открыта, {0} тел</value>
     <comment>{0} int, count of bodies</comment>
+    <source>Discovered, {0} bodies</source>
   </data>
   <data name="NetSysData_DiscoveredPartial">
     <value>Открыта ({0} из {1})</value>
     <comment>{0} int, count of bodies, {1} int, total count of bodies</comment>
+    <source>Discovered ({0} of {1})</source>
   </data>
   <data name="NetSysData_Encoded">
     <value>(Данные)</value>
     <comment>An Encoded Material Trader</comment>
+    <source>(Encoded)</source>
   </data>
   <data name="NetSysData_Engineer">
     <value>(Инженер)</value>
     <comment>Suffix after an Engineer's name</comment>
+    <source>(Engineer)</source>
   </data>
   <data name="NetSysData_FC">
     <value>FC</value>
+    <source>FC</source>
   </data>
   <data name="NetSysData_Genus">
     <value>Био</value>
+    <source>Genus</source>
   </data>
   <data name="NetSysData_GuardianBroker">
     <value>(Страж)</value>
     <comment>A Guardian Tech Broker</comment>
+    <source>(Guardian)</source>
   </data>
   <data name="NetSysData_HumanBroker">
     <value>(Человек)</value>
     <comment>A Human Tech Broker</comment>
+    <source>(Human)</source>
   </data>
   <data name="NetSysData_Manufactured">
     <value>(Производственные)</value>
     <comment>A Manufactured Material Trader</comment>
+    <source>(Manufactured)</source>
   </data>
   <data name="NetSysData_MaterialTrader">
     <value>Торговец материалами</value>
+    <source>Material Trader</source>
   </data>
   <data name="NetSysData_Outposts">
     <value>Аванпосты</value>
+    <source>Outposts</source>
   </data>
   <data name="NetSysData_Raw">
     <value>(Сырьё)</value>
     <comment>A Raw Material Trader</comment>
+    <source>(Raw)</source>
   </data>
   <data name="NetSysData_Settlements">
     <value>Поселения</value>
+    <source>Settlements</source>
   </data>
   <data name="NetSysData_StarPorts">
     <value>Космопорты</value>
+    <source>Star ports</source>
   </data>
   <data name="NetSysData_TechBroker">
     <value>Техноброкер</value>
+    <source>Tech Broker</source>
   </data>
   <data name="NetSysData_UndiscoveredSystem">
     <value>Неоткрытая система</value>
+    <source>Undiscovered system</source>
   </data>
   <data name="NetSysData_UnscannedSystem">
     <value>Неотсканированная система</value>
+    <source>Unscanned system</source>
   </data>
   <data name="NetSysData_Wars">
     <value>Войны</value>
+    <source>Wars</source>
   </data>
   <data name="Settings_CreateFolderNotFound">
     <value>Не удается найти папку:
@@ -202,9 +235,14 @@
 
 Хотели бы вы её создать?</value>
     <comment>Used in a message box when attempting to open a folder that does not exist.</comment>
+    <source>Cannot find folder:
+{0}
+
+Would you like to create it?</source>
   </data>
   <data name="UnexpectedWentWrong">
     <value>Что-то пошло не так, пожалуйста, поделитесь логами.\r\nРекомендуется перезапустить SrvSurvey.</value>
     <comment>An error message shown when something unexpected went wrong</comment>
+    <source>Something unexpected went wrong, please share the logs.\r\nIt is recommended to restart SrvSurvey.</source>
   </data>
 </root>

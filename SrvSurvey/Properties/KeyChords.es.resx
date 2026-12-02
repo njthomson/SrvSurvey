@@ -64,111 +64,137 @@
     <!--Machine translated-->
     <value>Para jugadores de realidad virtual. Abre una superposición para ajustar la posición de los demás.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>For VR players. Opens an overlay to adjust the position of others.</source>
   </data>
   <data name="collapseColonyData">
     <!--Machine translated-->
     <value>Alterna los grupos de carga que se colapsan cuando sea suficiente en los FC.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Toggle collapsing cargo groups when enough on FCs.</source>
   </data>
   <data name="copyNextBoxel">
     <value>En el mapa de la galaxia, copia el siguiente sistema de búsqueda de boxel en el portapapeles.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>In gal-map, copy the next boxel search system to clipboard.</source>
   </data>
   <data name="mapBeHuge">
     <value>Alterna el tamaño del mapa para que ocupe la mitad de la pantalla, solo en asentamientos Humanos.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Toggles making the map fill half the screen, at Human settlements only.</source>
   </data>
   <data name="mapZoomAuto">
     <value>Restablece el zoom a los valores predeterminados, en los sitios Humanos y Guardián.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Reset the zoom to default, at Human and Guardian sites.</source>
   </data>
   <data name="mapZoomIn">
     <value>Amplia el mapa en los sitios Humanos y Guardián.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Zoom in on maps at Human and Guardian sites.</source>
   </data>
   <data name="mapZoomOut">
     <value>Aleja el mapa en los sitios Humanos y Guardián.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Zoom out on maps at Human and Guardian sites.</source>
   </data>
   <data name="nextWindow">
     <!--Machine translated-->
     <value>Establezca el enfoque en una ventana de juego diferente.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Set focus on a different game window.</source>
   </data>
   <data name="pasteGalMap">
     <value>Pega el texto del portapapeles cuando estás en el mapa de la galaxia.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Paste clipboard text when in Gal-Map</source>
   </data>
   <data name="refreshColonyData">
     <!--Machine translated-->
     <value>Actualización inmediata de los datos de colonización.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Immediately refresh of Colonisation data.</source>
   </data>
   <data name="showBodyInfo">
     <value>Fuerza la visualización de la superposición de información del Cuerpo.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Force show the Body info overlay.</source>
   </data>
   <data name="showColonyShopping">
     <!--Machine translated-->
     <value>Forzar la visualización de la superposición de la lista de compras de colonización.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Force show the Colonisation shopping list overlay.</source>
   </data>
   <data name="showFssInfo">
     <value>Fuerza la visualización de la superposición de información del ECS.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Force show the FSS info overlay.</source>
   </data>
   <data name="showJumpInfo">
     <value>Fuerza la alternancia de la superposición del salto de distorsión sin empezar a saltar.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Force toggle the FSD jump overlay without starting to jump.</source>
   </data>
   <data name="showStationInfo">
     <!--Machine translated-->
     <value>Forzar la visualización de la superposición de información de la estación.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Force show the Station Info overlay.</source>
   </data>
   <data name="showSystemNotes">
     <value>Hace visible la ventana de notas del sistema.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Make the system notes window visible.</source>
   </data>
   <data name="toggleAllVisibility">
     <value>Alterna la visibilidad de todos los paneles superpuestos.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Toggles visibility of all overlay windows.</source>
   </data>
   <data name="toggleFF">
     <!--Machine translated-->
     <value>Alterna el estado de la primera pisada para el cuerpo actual.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Toggles the First Footfall status for the current body.</source>
   </data>
   <data name="track1">
     <value>Agrega o quita el marcador #1</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #1</source>
   </data>
   <data name="track2">
     <value>Agrega o quita el marcador #2</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #2</source>
   </data>
   <data name="track3">
     <value>Agrega o quita el marcador #3</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #3</source>
   </data>
   <data name="track4">
     <value>Agrega o quita el marcador #4</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #4</source>
   </data>
   <data name="track5">
     <value>Agrega o quita el marcador #5</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #5</source>
   </data>
   <data name="track6">
     <value>Agrega o quita el marcador #6</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #6</source>
   </data>
   <data name="track7">
     <value>Agrega o quita el marcador #7</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #7</source>
   </data>
   <data name="track8">
     <value>Agrega o quita el marcador #8</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #8</source>
   </data>
 </root>

@@ -64,130 +64,156 @@
     <!--Machine translated-->
     <value>Pour les joueurs VR. Ouvre une superposition pour ajuster la position des autres.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>For VR players. Opens an overlay to adjust the position of others.</source>
   </data>
   <data name="collapseColonyData">
     <!--Machine translated-->
     <value>Basculez l’effondrement des groupes de chargement lorsqu’il y en a assez sur les FC.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Toggle collapsing cargo groups when enough on FCs.</source>
   </data>
   <data name="copyNextBoxel">
     <!--Machine translated-->
     <value>Dans gal-map, copiez le système de recherche de boxel suivant dans le presse-papiers.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>In gal-map, copy the next boxel search system to clipboard.</source>
   </data>
   <data name="mapBeHuge">
     <!--Machine translated-->
     <value>Bascule pour que la carte remplisse la moitié de l’écran, uniquement pour les établissements humains.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Toggles making the map fill half the screen, at Human settlements only.</source>
   </data>
   <data name="mapZoomAuto">
     <!--Machine translated-->
     <value>Réinitialisez le zoom par défaut, sur les sites Humains et Gardiens.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Reset the zoom to default, at Human and Guardian sites.</source>
   </data>
   <data name="mapZoomIn">
     <!--Machine translated-->
     <value>Zoomez sur les cartes des sites des Humains et des Gardiens.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Zoom in on maps at Human and Guardian sites.</source>
   </data>
   <data name="mapZoomOut">
     <!--Machine translated-->
     <value>Zoom arrière sur les cartes des sites humains et gardiens.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Zoom out on maps at Human and Guardian sites.</source>
   </data>
   <data name="nextWindow">
     <!--Machine translated-->
     <value>Placez le focus sur une autre fenêtre de jeu.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Set focus on a different game window.</source>
   </data>
   <data name="pasteGalMap">
     <!--Machine translated-->
     <value>Coller le texte du presse-papiers dans Gal-Map</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Paste clipboard text when in Gal-Map</source>
   </data>
   <data name="refreshColonyData">
     <!--Machine translated-->
     <value>Actualisation immédiate des données de Colonisation.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Immediately refresh of Colonisation data.</source>
   </data>
   <data name="showBodyInfo">
     <!--Machine translated-->
     <value>Forcez l’affichage de la superposition d’informations sur le corps.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Force show the Body info overlay.</source>
   </data>
   <data name="showColonyShopping">
     <!--Machine translated-->
     <value>Forcez l’affichage de la superposition de la liste de courses Colonisation.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Force show the Colonisation shopping list overlay.</source>
   </data>
   <data name="showFssInfo">
     <!--Machine translated-->
     <value>Forcer l’affichage de la superposition d’informations FSS.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Force show the FSS info overlay.</source>
   </data>
   <data name="showJumpInfo">
     <!--Machine translated-->
     <value>Forcez le basculement de la superposition de saut FSD sans commencer à sauter.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Force toggle the FSD jump overlay without starting to jump.</source>
   </data>
   <data name="showStationInfo">
     <!--Machine translated-->
     <value>Forcez l’affichage de la superposition d’informations sur la station.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Force show the Station Info overlay.</source>
   </data>
   <data name="showSystemNotes">
     <!--Machine translated-->
     <value>Rendez la fenêtre des notes système visible.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Make the system notes window visible.</source>
   </data>
   <data name="toggleAllVisibility">
     <!--Machine translated-->
     <value>Bascule la visibilité de toutes les fenêtres de superposition.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Toggles visibility of all overlay windows.</source>
   </data>
   <data name="toggleFF">
     <!--Machine translated-->
     <value>Bascule l’état de la première présence pour le corps actuel.</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Toggles the First Footfall status for the current body.</source>
   </data>
   <data name="track1">
     <!--Machine translated-->
     <value>Ajouter ou supprimer le tracker #1</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #1</source>
   </data>
   <data name="track2">
     <!--Machine translated-->
     <value>Ajouter ou supprimer le tracker #2</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #2</source>
   </data>
   <data name="track3">
     <!--Machine translated-->
     <value>Ajouter ou supprimer le tracker #3</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #3</source>
   </data>
   <data name="track4">
     <!--Machine translated-->
     <value>Ajouter ou supprimer le tracker #4</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #4</source>
   </data>
   <data name="track5">
     <!--Machine translated-->
     <value>Ajouter ou supprimer le tracker #5</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #5</source>
   </data>
   <data name="track6">
     <!--Machine translated-->
     <value>Ajouter ou supprimer le tracker #6</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #6</source>
   </data>
   <data name="track7">
     <!--Machine translated-->
     <value>Ajouter ou supprimer le tracker #7</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #7</source>
   </data>
   <data name="track8">
     <!--Machine translated-->
     <value>Ajouter ou supprimer le tracker #8</value>
     <comment>A description of a key-chord setting</comment>
+    <source>Add or remove tracker #8</source>
   </data>
 </root>

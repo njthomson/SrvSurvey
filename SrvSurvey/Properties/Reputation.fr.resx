@@ -45,30 +45,36 @@
     <!--Machine translated-->
     <value>Allié</value>
     <comment>Your reputation with some faction</comment>
+    <source>Allied</source>
   </data>
   <data name="Cordial">
     <!--Machine translated-->
     <value>Cordial</value>
     <comment>Your reputation with some faction</comment>
+    <source>Cordial</source>
   </data>
   <data name="Friendly">
     <!--Machine translated-->
     <value>Amical</value>
     <comment>Your reputation with some faction</comment>
+    <source>Friendly</source>
   </data>
   <data name="Hostile">
     <!--Machine translated-->
     <value>Hostile</value>
     <comment>Your reputation with some faction</comment>
+    <source>Hostile</source>
   </data>
   <data name="Neutral">
     <!--Machine translated-->
     <value>Neutre</value>
     <comment>Your reputation with some faction</comment>
+    <source>Neutral</source>
   </data>
   <data name="Unfriendly">
     <!--Machine translated-->
     <value>Inamical</value>
     <comment>Your reputation with some faction</comment>
+    <source>Unfriendly</source>
   </data>
 </root>

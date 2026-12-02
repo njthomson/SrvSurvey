@@ -65,1769 +65,2211 @@
   <data name="AdvancedCatalysers">
     <value>Advanced Catalysers</value>
     <comment>Commodity AdvancedCatalysers</comment>
+    <source>Advanced Catalysers</source>
   </data>
   <data name="AdvancedMedicines">
     <value>Advanced Medicines</value>
     <comment>Commodity AdvancedMedicines</comment>
+    <source>Advanced Medicines</source>
   </data>
   <data name="Advert1">
     <value>Ultra-Compact Processor Prototypes</value>
     <comment>Commodity Ultra-Compact Processor Prototypes</comment>
+    <source>Ultra-Compact Processor Prototypes</source>
   </data>
   <data name="AerialEdenApple">
     <value>Eden Apples Of Aerial</value>
     <comment>Commodity AerialEdenApple </comment>
+    <source>Eden Apples Of Aerial</source>
   </data>
   <data name="AganippeRush">
     <value>Aganippe Rush</value>
     <comment>Commodity AganippeRush</comment>
+    <source>Aganippe Rush</source>
   </data>
   <data name="AgriculturalMedicines">
     <value>Agri-Medicines</value>
     <comment>Commodity AgriculturalMedicines</comment>
+    <source>Agri-Medicines</source>
   </data>
   <data name="agronomictreatment">
     <value>Agronomic Treatment</value>
     <comment>Commodity agronomictreatment</comment>
+    <source>Agronomic Treatment</source>
   </data>
   <data name="AiRelics">
     <value>Ai Relics</value>
     <comment>Commodity AiRelics</comment>
+    <source>Ai Relics</source>
   </data>
   <data name="aislingmediamaterials">
     <value>Aisling Media Materials</value>
     <comment>Commodity aislingmediamaterials</comment>
+    <source>Aisling Media Materials</source>
   </data>
   <data name="AislingMediaResources">
     <value>Aisling Sealed Contracts</value>
     <comment>Commodity AislingMediaResources</comment>
+    <source>Aisling Sealed Contracts</source>
   </data>
   <data name="aislingpromotionalmaterials">
     <value>Aisling Programme Materials</value>
     <comment>Commodity aislingpromotionalmaterials</comment>
+    <source>Aisling Programme Materials</source>
   </data>
   <data name="AlacarakmoSkinArt">
     <value>Alacarakmo Skin Art</value>
     <comment>Commodity AlacarakmoSkinArt</comment>
+    <source>Alacarakmo Skin Art</source>
   </data>
   <data name="AlbinoQuechuaMammoth">
     <value>Albino Quechua Mammoth</value>
     <comment>Commodity AlbinoQuechuaMammoth</comment>
+    <source>Albino Quechua Mammoth</source>
   </data>
   <data name="Alexandrite">
     <value>Alexandrite</value>
     <comment>Commodity Alexandrite</comment>
+    <source>Alexandrite</source>
   </data>
   <data name="Algae">
     <value>Algae</value>
     <comment>Commodity Algae</comment>
+    <source>Algae</source>
   </data>
   <data name="alieneggs">
     <value>Leathery Eggs</value>
     <comment>Commodity alieneggs</comment>
+    <source>Leathery Eggs</source>
   </data>
   <data name="AllianceLegaslativeContracts">
     <value>Alliance Legislative Contracts</value>
     <comment>Commodity AllianceLegaslativeContracts</comment>
+    <source>Alliance Legislative Contracts</source>
   </data>
   <data name="alliancelegaslativerecords">
     <value>Alliance Legislative Records</value>
     <comment>Commodity alliancelegaslativerecords</comment>
+    <source>Alliance Legislative Records</source>
   </data>
   <data name="AllianceTradeAgreements">
     <value>Alliance Trade Agreements</value>
     <comment>Commodity AllianceTradeAgreements</comment>
+    <source>Alliance Trade Agreements</source>
   </data>
   <data name="AltairianSkin">
     <value>Altairian Skin</value>
     <comment>Commodity AltairianSkin</comment>
+    <source>Altairian Skin</source>
   </data>
   <data name="Aluminium">
     <value>Aluminium</value>
     <comment>Commodity Aluminium</comment>
+    <source>Aluminium</source>
   </data>
   <data name="AlyaBodilySoap">
     <value>Alya Body Soap</value>
     <comment>Commodity AlyaBodySoap</comment>
+    <source>Alya Body Soap</source>
   </data>
   <data name="AncientCasket">
     <value>Ancient Casket</value>
     <comment>Commodity AncientCasket</comment>
+    <source>Ancient Casket</source>
   </data>
   <data name="ancientkey">
     <value>Ancient Key</value>
     <comment>Commodity Ancient Key</comment>
+    <source>Ancient Key</source>
   </data>
   <data name="AncientOrb">
     <value>Ancient Orb</value>
     <comment>Commodity AncientOrb</comment>
+    <source>Ancient Orb</source>
   </data>
   <data name="AncientRelic">
     <value>Ancient Relic</value>
     <comment>Commodity AncientRelic</comment>
+    <source>Ancient Relic</source>
   </data>
   <data name="AncientRelicTG">
     <value>Unclassified Relic</value>
     <comment>Commodity AncientRelicTG</comment>
+    <source>Unclassified Relic</source>
   </data>
   <data name="AncientTablet">
     <value>Ancient Tablet</value>
     <comment>Commodity AncientTablet</comment>
+    <source>Ancient Tablet</source>
   </data>
   <data name="AncientTotem">
     <value>Ancient Totem</value>
     <comment>Commodity AncientTotem</comment>
+    <source>Ancient Totem</source>
   </data>
   <data name="AncientUrn">
     <value>Ancient Urn</value>
     <comment>Commodity AncientUrn</comment>
+    <source>Ancient Urn</source>
   </data>
   <data name="AnduligaFireWorks">
     <value>Anduliga Fire Works</value>
     <comment>Commodity AnduligaFireWorks</comment>
+    <source>Anduliga Fire Works</source>
   </data>
   <data name="AnimalEffigies">
     <value>Crom Silver Fesh</value>
     <comment>Commodity Crom Silver Fesh</comment>
+    <source>Crom Silver Fesh</source>
   </data>
   <data name="Animalmeat">
     <value>Animal Meat</value>
     <comment>Commodity Animalmeat</comment>
+    <source>Animal Meat</source>
   </data>
   <data name="AnimalMonitors">
     <value>Animal Monitors</value>
     <comment>Commodity AnimalMonitors</comment>
+    <source>Animal Monitors</source>
   </data>
   <data name="AntimatterContainmentUnit">
     <value>Antimatter Containment Unit</value>
     <comment>Commodity AntimatterContainmentUnit</comment>
+    <source>Antimatter Containment Unit</source>
   </data>
   <data name="AntiqueJewellery">
     <value>Antique Jewelry</value>
     <comment>Commodity AntiqueJewellery</comment>
+    <source>Antique Jewelry</source>
   </data>
   <data name="Antiquities">
     <value>Antiquities</value>
     <comment>Commodity Antiquities</comment>
+    <source>Antiquities</source>
   </data>
   <data name="AnyNaCoffee">
     <value>Any Na Coffee</value>
     <comment>Commodity AnyNaCoffee</comment>
+    <source>Any Na Coffee</source>
   </data>
   <data name="AquaponicSystems">
     <value>Aquaponic Systems</value>
     <comment>Commodity AquaponicSystems</comment>
+    <source>Aquaponic Systems</source>
   </data>
   <data name="AroucaConventualSweets">
     <value>Arouca Conventual Sweets</value>
     <comment>Commodity AroucaConventualSweets</comment>
+    <source>Arouca Conventual Sweets</source>
   </data>
   <data name="ArticulationMotors">
     <value>Articulation Motors</value>
     <comment>Commodity ArticulationMotors</comment>
+    <source>Articulation Motors</source>
   </data>
   <data name="AssaultPlans">
     <value>Assault Plans</value>
     <comment>Commodity AssaultPlans</comment>
+    <source>Assault Plans</source>
   </data>
   <data name="AtmosphericExtractors">
     <value>Atmospheric Processors</value>
     <comment>Commodity AtmosphericExtractors</comment>
+    <source>Atmospheric Processors</source>
   </data>
   <data name="AutoFabricators">
     <value>Auto-Fabricators</value>
     <comment>Commodity AutoFabricators</comment>
+    <source>Auto-Fabricators</source>
   </data>
   <data name="AzCancriFormula42">
     <value>AZ Cancri Formula 42</value>
     <comment>Commodity AzCancriFormula42</comment>
+    <source>AZ Cancri Formula 42</source>
   </data>
   <data name="BakedGreebles">
     <value>Baked Greebles</value>
     <comment>Commodity BakedGreebles</comment>
+    <source>Baked Greebles</source>
   </data>
   <data name="BaltahSineVacuumKrill">
     <value>Baltah Sine Vacuum Krill</value>
     <comment>Commodity BaltahSineVacuumKrill</comment>
+    <source>Baltah Sine Vacuum Krill</source>
   </data>
   <data name="BankiAmphibiousLeather">
     <value>Banki Amphibious Leather</value>
     <comment>Commodity BankiAmphibiousLeather</comment>
+    <source>Banki Amphibious Leather</source>
   </data>
   <data name="BasicMedicines">
     <value>Basic Medicines</value>
     <comment>Commodity BasicMedicines</comment>
+    <source>Basic Medicines</source>
   </data>
   <data name="BasicNarcotics">
     <value>Narcotics</value>
     <comment>Commodity BasicNarcotics</comment>
+    <source>Narcotics</source>
   </data>
   <data name="BastSnakeGin">
     <value>Bast Snake Gin</value>
     <comment>Commodity BastSnakeGin</comment>
+    <source>Bast Snake Gin</source>
   </data>
   <data name="BattleWeapons">
     <value>Battle Weapons</value>
     <comment>Commodity BattleWeapons</comment>
+    <source>Battle Weapons</source>
   </data>
   <data name="Bauxite">
     <value>Bauxite</value>
     <comment>Commodity Bauxite</comment>
+    <source>Bauxite</source>
   </data>
   <data name="Beer">
     <value>Beer</value>
     <comment>Commodity Beer</comment>
+    <source>Beer</source>
   </data>
   <data name="BelalansRayLeather">
     <value>Belalans Ray Leather</value>
     <comment>Commodity BelalansRayLeather</comment>
+    <source>Belalans Ray Leather</source>
   </data>
   <data name="Benitoite">
     <value>Benitoite</value>
     <comment>Commodity Benitoite</comment>
+    <source>Benitoite</source>
   </data>
   <data name="Bertrandite">
     <value>Bertrandite</value>
     <comment>Commodity Bertrandite</comment>
+    <source>Bertrandite</source>
   </data>
   <data name="Beryllium">
     <value>Beryllium</value>
     <comment>Commodity Beryllium</comment>
+    <source>Beryllium</source>
   </data>
   <data name="BioReducingLichen">
     <value>Bioreducing Lichen</value>
     <comment>Commodity BioReducingLichen</comment>
+    <source>Bioreducing Lichen</source>
   </data>
   <data name="Biowaste">
     <value>Bio-waste</value>
     <comment>Commodity Biowaste</comment>
+    <source>Bio-waste</source>
   </data>
   <data name="Bismuth">
     <value>Bismuth</value>
     <comment>Commodity Bismuth</comment>
+    <source>Bismuth</source>
   </data>
   <data name="BlueMilk">
     <value>Azure Milk</value>
     <comment>Commodity BlueMilk</comment>
+    <source>Azure Milk</source>
   </data>
   <data name="BootlegLiquor">
     <value>Bootleg Liquor</value>
     <comment>Commodity BootlegLiquor</comment>
+    <source>Bootleg Liquor</source>
   </data>
   <data name="BorasetaniPathogenetics">
     <value>Borasetani Pathogenetics</value>
     <comment>Commodity BorasetaniPathogenetics</comment>
+    <source>Borasetani Pathogenetics</source>
   </data>
   <data name="Bromellite">
     <value>Bromellite</value>
     <comment>Commodity Bromellite</comment>
+    <source>Bromellite</source>
   </data>
   <data name="BuckyballBeerMats">
     <value>Buckyball Beer Mats</value>
     <comment>Commodity BuckyballBeerMats</comment>
+    <source>Buckyball Beer Mats</source>
   </data>
   <data name="BuildingFabricators">
     <value>Building Fabricators</value>
     <comment>Commodity BuildingFabricators</comment>
+    <source>Building Fabricators</source>
   </data>
   <data name="BurnhamBileDistillate">
     <value>Burnham Bile Distillate</value>
     <comment>Commodity BurnhamBileDistillate</comment>
+    <source>Burnham Bile Distillate</source>
   </data>
   <data name="CD_75KittenBrandCoffee">
     <value>CD-75 Kitten Brand Coffee</value>
     <comment>(Deprecated) Commodity CD_75KittenBrandCoffee</comment>
+    <source>CD-75 Kitten Brand Coffee</source>
   </data>
   <data name="CD75CatCoffee">
     <value>CD-75 Kitten Brand Coffee</value>
     <comment>Commodity CD75CatCoffee </comment>
+    <source>CD-75 Kitten Brand Coffee</source>
   </data>
   <data name="CentauriMegaGin">
     <value>Centauri Mega Gin</value>
     <comment>Commodity CentauriMegaGin</comment>
+    <source>Centauri Mega Gin</source>
   </data>
   <data name="CeramicComposites">
     <value>Ceramic Composites</value>
     <comment>Commodity CeramicComposites</comment>
+    <source>Ceramic Composites</source>
   </data>
   <data name="CeremonialHeikeTea">
     <value>Ceremonial Heike Tea</value>
     <comment>Commodity CeremonialHeikeTea</comment>
+    <source>Ceremonial Heike Tea</source>
   </data>
   <data name="CetiAepyornisEgg">
     <value>Aepyornis Egg</value>
     <comment>Commodity CetiAepyornisEgg</comment>
+    <source>Aepyornis Egg</source>
   </data>
   <data name="CetiRabbits">
     <value>Ceti Rabbits</value>
     <comment>Commodity CetiRabbits</comment>
+    <source>Ceti Rabbits</source>
   </data>
   <data name="ChameleonCloth">
     <value>Chameleon Cloth</value>
     <comment>Commodity ChameleonCloth</comment>
+    <source>Chameleon Cloth</source>
   </data>
   <data name="ChateauDeAegaeon">
     <value>Chateau De Aegaeon</value>
     <comment>Commodity ChateauDeAegaeon</comment>
+    <source>Chateau De Aegaeon</source>
   </data>
   <data name="ChemicalWaste">
     <value>Chemical Waste</value>
     <comment>Commodity ChemicalWaste</comment>
+    <source>Chemical Waste</source>
   </data>
   <data name="CherbonesBloodCrystals">
     <value>Cherbones Blood Crystals</value>
     <comment>Commodity CherbonesBloodCrystals</comment>
+    <source>Cherbones Blood Crystals</source>
   </data>
   <data name="ChiEridaniMarinePaste">
     <value>Chi Eridani Marine Paste</value>
     <comment>Commodity ChiEridaniMarinePaste</comment>
+    <source>Chi Eridani Marine Paste</source>
   </data>
   <data name="ClassifiedExperimentalEquipment">
     <value>Classified Experimental Equipment</value>
     <comment>Commodity ClassifiedExperimentalEquipment</comment>
+    <source>Classified Experimental Equipment</source>
   </data>
   <data name="Clothing">
     <value>Clothing</value>
     <comment>Commodity Clothing</comment>
+    <source>Clothing</source>
   </data>
   <data name="CMMComposite">
     <value>CMM Composite</value>
     <comment>Commodity CMMComposite</comment>
+    <source>CMM Composite</source>
   </data>
   <data name="Cobalt">
     <value>Cobalt</value>
     <comment>Commodity Cobalt</comment>
+    <source>Cobalt</source>
   </data>
   <data name="Coffee">
     <value>Coffee</value>
     <comment>Commodity Coffee</comment>
+    <source>Coffee</source>
   </data>
   <data name="Coltan">
     <value>Coltan</value>
     <comment>Commodity Coltan</comment>
+    <source>Coltan</source>
   </data>
   <data name="CombatStabilisers">
     <value>Combat Stabilisers</value>
     <comment>Commodity CombatStabilisers</comment>
+    <source>Combat Stabilisers</source>
   </data>
   <data name="ComercialSamples">
     <value>Commercial Samples</value>
     <comment>Commodity ComercialSamples</comment>
+    <source>Commercial Samples</source>
   </data>
   <data name="ComputerComponents">
     <value>Computer Components</value>
     <comment>Commodity ComputerComponents</comment>
+    <source>Computer Components</source>
   </data>
   <data name="ConductiveFabrics">
     <value>Conductive Fabrics</value>
     <comment>Commodity ConductiveFabrics</comment>
+    <source>Conductive Fabrics</source>
   </data>
   <data name="ConsumerTechnology">
     <value>Consumer Technology</value>
     <comment>Commodity ConsumerTechnology</comment>
+    <source>Consumer Technology</source>
   </data>
   <data name="CoolingHoses">
     <value>Micro-weave Cooling Hoses</value>
     <comment>Commodity CoolingHoses</comment>
+    <source>Micro-weave Cooling Hoses</source>
   </data>
   <data name="Copper">
     <value>Copper</value>
     <comment>Commodity Copper</comment>
+    <source>Copper</source>
   </data>
   <data name="CoquimSpongiformVictuals">
     <value>Coquim Spongiform Victuals</value>
     <comment>Commodity CoquimSpongiformVictuals</comment>
+    <source>Coquim Spongiform Victuals</source>
   </data>
   <data name="CoralSap">
     <value>Coral Sap</value>
     <comment>Commodity CoralSap</comment>
+    <source>Coral Sap</source>
   </data>
   <data name="CounterCultureSupport">
     <value>Revolutionary supplies</value>
     <comment>Commodity CounterCultureSupport</comment>
+    <source>Revolutionary supplies</source>
   </data>
   <data name="CropHarvesters">
     <value>Crop Harvesters</value>
     <comment>Commodity CropHarvesters</comment>
+    <source>Crop Harvesters</source>
   </data>
   <data name="Cryolite">
     <value>Cryolite</value>
     <comment>Commodity Cryolite</comment>
+    <source>Cryolite</source>
   </data>
   <data name="CrystallineSpheres">
     <value>Crystalline Spheres</value>
     <comment>Commodity CrystallineSpheres</comment>
+    <source>Crystalline Spheres</source>
   </data>
   <data name="DamagedEscapePod">
     <value>Damaged Escape Pod</value>
     <comment>Commodity DamagedEscapePod</comment>
+    <source>Damaged Escape Pod</source>
   </data>
   <data name="DamnaCarapaces">
     <value>Damna Carapaces</value>
     <comment>Commodity DamnaCarapaces</comment>
+    <source>Damna Carapaces</source>
   </data>
   <data name="DataCore">
     <value>Data Core</value>
     <comment>Commodity DataCore</comment>
+    <source>Data Core</source>
   </data>
   <data name="DeltaPhoenicisPalms">
     <value>Delta Phoenicis Palms</value>
     <comment>Commodity DeltaPhoenicisPalms</comment>
+    <source>Delta Phoenicis Palms</source>
   </data>
   <data name="DeuringasTruffles">
     <value>Deuringas Truffles</value>
     <comment>Commodity DeuringasTruffles</comment>
+    <source>Deuringas Truffles</source>
   </data>
   <data name="DiagnosticSensor">
     <value>Hardware Diagnostic Sensor</value>
     <comment>Commodity DiagnosticSensor</comment>
+    <source>Hardware Diagnostic Sensor</source>
   </data>
   <data name="DiplomaticBag">
     <value>Diplomatic Bag</value>
     <comment>Commodity DiplomaticBag</comment>
+    <source>Diplomatic Bag</source>
   </data>
   <data name="DisoMaCorn">
     <value>Diso Ma Corn</value>
     <comment>Commodity DisoMaCorn</comment>
+    <source>Diso Ma Corn</source>
   </data>
   <data name="DomesticAppliances">
     <value>Domestic Appliances</value>
     <comment>Commodity DomesticAppliances</comment>
+    <source>Domestic Appliances</source>
   </data>
   <data name="Drones">
     <value>Limpet</value>
     <comment>Commodity Drones</comment>
+    <source>Limpet</source>
   </data>
   <data name="EarthRelics">
     <value>Earth Relics</value>
     <comment>Commodity EarthRelics</comment>
+    <source>Earth Relics</source>
   </data>
   <data name="EdenApplesOfAerial">
     <value>Eden Apples Of Aerial</value>
     <comment>(Deprecated) Commodity EdenApplesOfAerial</comment>
+    <source>Eden Apples Of Aerial</source>
   </data>
   <data name="EleuThermals">
     <value>Eleu Thermals</value>
     <comment>Commodity EleuThermals</comment>
+    <source>Eleu Thermals</source>
   </data>
   <data name="EmergencyPowerCells">
     <value>Emergency Power Cells</value>
     <comment>Commodity EmergencyPowerCells</comment>
+    <source>Emergency Power Cells</source>
   </data>
   <data name="EncriptedDataStorage">
     <value>Encrypted Data Storage</value>
     <comment>Commodity EncriptedDataStorage</comment>
+    <source>Encrypted Data Storage</source>
   </data>
   <data name="EncryptedCorrespondence">
     <value>Encrypted Correspondence</value>
     <comment>Commodity EncryptedCorrespondence</comment>
+    <source>Encrypted Correspondence</source>
   </data>
   <data name="EraninPearlWhisky">
     <value>Eranin Pearl Whisky</value>
     <comment>Commodity EraninPearlWhisky</comment>
+    <source>Eranin Pearl Whisky</source>
   </data>
   <data name="EshuUmbrellas">
     <value>Eshu Umbrellas</value>
     <comment>Commodity EshuUmbrellas</comment>
+    <source>Eshu Umbrellas</source>
   </data>
   <data name="EsusekuCaviar">
     <value>Esuseku Caviar</value>
     <comment>Commodity EsusekuCaviar</comment>
+    <source>Esuseku Caviar</source>
   </data>
   <data name="EthgrezeTeaBuds">
     <value>Ethgreze Tea Buds</value>
     <comment>Commodity EthgrezeTeaBuds</comment>
+    <source>Ethgreze Tea Buds</source>
   </data>
   <data name="EvacuationShelter">
     <value>Evacuation Shelter</value>
     <comment>Commodity EvacuationShelter</comment>
+    <source>Evacuation Shelter</source>
   </data>
   <data name="ExhaustManifold">
     <value>Exhaust Manifold</value>
     <comment>Commodity ExhaustManifold</comment>
+    <source>Exhaust Manifold</source>
   </data>
   <data name="Explosives">
     <value>Explosives</value>
     <comment>Commodity Explosives</comment>
+    <source>Explosives</source>
   </data>
   <data name="FederalAid">
     <value>Liberal Federal Aid</value>
     <comment>Commodity FederalAid</comment>
+    <source>Liberal Federal Aid</source>
   </data>
   <data name="FederalTradeContracts">
     <value>Liberal Federal Packages</value>
     <comment>Commodity FederalTradeContracts</comment>
+    <source>Liberal Federal Packages</source>
   </data>
   <data name="Fish">
     <value>Fish</value>
     <comment>Commodity Fish</comment>
+    <source>Fish</source>
   </data>
   <data name="FoodCartridges">
     <value>Food Cartridges</value>
     <comment>Commodity FoodCartridges</comment>
+    <source>Food Cartridges</source>
   </data>
   <data name="FossilRemnants">
     <value>Fossil Remnants</value>
     <comment>Commodity FossilRemnants</comment>
+    <source>Fossil Remnants</source>
   </data>
   <data name="FruitAndVegetables">
     <value>Fruit and Vegetables</value>
     <comment>Commodity FruitAndVegetables</comment>
+    <source>Fruit and Vegetables</source>
   </data>
   <data name="FujinTea">
     <value>Fujin Tea</value>
     <comment>Commodity FujinTea</comment>
+    <source>Fujin Tea</source>
   </data>
   <data name="GalacticTravelGuide">
     <value>Galactic Travel Guide</value>
     <comment>Commodity GalacticTravelGuide</comment>
+    <source>Galactic Travel Guide</source>
   </data>
   <data name="Gallite">
     <value>Gallite</value>
     <comment>Commodity Gallite</comment>
+    <source>Gallite</source>
   </data>
   <data name="Gallium">
     <value>Gallium</value>
     <comment>Commodity Gallium</comment>
+    <source>Gallium</source>
   </data>
   <data name="GeawenDanceDust">
     <value>Geawen Dance Dust</value>
     <comment>Commodity GeawenDanceDust</comment>
+    <source>Geawen Dance Dust</source>
   </data>
   <data name="GeneBank">
     <value>Gene Bank</value>
     <comment>Commodity GeneBank</comment>
+    <source>Gene Bank</source>
   </data>
   <data name="GeologicalEquipment">
     <value>Geological Equipment</value>
     <comment>Commodity GeologicalEquipment</comment>
+    <source>Geological Equipment</source>
   </data>
   <data name="GeologicalSamples">
     <value>Geological Samples</value>
     <comment>Commodity GeologicalSamples</comment>
+    <source>Geological Samples</source>
   </data>
   <data name="GerasianGueuzeBeer">
     <value>Gerasian Gueuze Beer</value>
     <comment>Commodity GerasianGueuzeBeer</comment>
+    <source>Gerasian Gueuze Beer</source>
   </data>
   <data name="GiantIrukamaSnails">
     <value>Giant Irukama Snails</value>
     <comment>Commodity GiantIrukamaSnails</comment>
+    <source>Giant Irukama Snails</source>
   </data>
   <data name="GiantVerrix">
     <value>Giant Verrix</value>
     <comment>Commodity GiantVerrix</comment>
+    <source>Giant Verrix</source>
   </data>
   <data name="GilyaSignatureWeapons">
     <value>Gilya Signature Weapons</value>
     <comment>Commodity GilyaSignatureWeapons</comment>
+    <source>Gilya Signature Weapons</source>
   </data>
   <data name="Gold">
     <value>Gold</value>
     <comment>Commodity Gold</comment>
+    <source>Gold</source>
   </data>
   <data name="GomanYauponCoffee">
     <value>Goman Yaupon Coffee</value>
     <comment>Commodity GomanYauponCoffee</comment>
+    <source>Goman Yaupon Coffee</source>
   </data>
   <data name="Goslarite">
     <value>Goslarite</value>
     <comment>Commodity Goslarite</comment>
+    <source>Goslarite</source>
   </data>
   <data name="Grain">
     <value>Grain</value>
     <comment>Commodity Grain</comment>
+    <source>Grain</source>
   </data>
   <data name="Grandidierite">
     <value>Grandidierite</value>
     <comment>Commodity Grandidierite</comment>
+    <source>Grandidierite</source>
   </data>
   <data name="GromCounterIntelligence">
     <value>Grom Counter Intelligence</value>
     <comment>Commodity GromCounterIntelligence</comment>
+    <source>Grom Counter Intelligence</source>
   </data>
   <data name="GromWarTrophies">
     <value>Yuri Grom's Military Supplies</value>
     <comment>Commodity GromWarTrophies</comment>
+    <source>Yuri Grom's Military Supplies</source>
   </data>
   <data name="Hafnium178">
     <value>Hafnium 178</value>
     <comment>Commodity Hafnium178</comment>
+    <source>Hafnium 178</source>
   </data>
   <data name="HaidneBlackBrew">
     <value>Haidne Black Brew</value>
     <comment>Commodity HaidneBlackBrew</comment>
+    <source>Haidne Black Brew</source>
   </data>
   <data name="HarmaSilverSeaRum">
     <value>Harma Silver Sea Rum</value>
     <comment>Commodity HarmaSilverSeaRum</comment>
+    <source>Harma Silver Sea Rum</source>
   </data>
   <data name="HavasupaiDreamCatcher">
     <value>Havasupai Dream Catcher</value>
     <comment>Commodity HavasupaiDreamCatcher</comment>
+    <source>Havasupai Dream Catcher</source>
   </data>
   <data name="HazardousEnvironmentSuits">
     <value>H.E. Suits</value>
     <comment>Commodity HazardousEnvironmentSuits</comment>
+    <source>H.E. Suits</source>
   </data>
   <data name="HeatsinkInterlink">
     <value>Heatsink Interlink</value>
     <comment>Commodity HeatsinkInterlink</comment>
+    <source>Heatsink Interlink</source>
   </data>
   <data name="HeliostaticFurnaces">
     <value>Microbial Furnaces</value>
     <comment>Commodity HeliostaticFurnaces</comment>
+    <source>Microbial Furnaces</source>
   </data>
   <data name="HelvetitjPearls">
     <value>Helvetitj Pearls</value>
     <comment>Commodity HelvetitjPearls</comment>
+    <source>Helvetitj Pearls</source>
   </data>
   <data name="HIP10175BushMeat">
     <value>HIP 10175 Bush Meat</value>
     <comment>Commodity HIP10175BushMeat</comment>
+    <source>HIP 10175 Bush Meat</source>
   </data>
   <data name="HIP118311Swarm">
     <value>HIP 118311 Swarm</value>
     <comment>Commodity HIP118311Swarm</comment>
+    <source>HIP 118311 Swarm</source>
   </data>
   <data name="HIP41181Squid">
     <value>HIP Proto-Squid</value>
     <comment>Commodity HIPProto_Squid</comment>
+    <source>HIP Proto-Squid</source>
   </data>
   <data name="HIPOrganophosphates">
     <value>HIP Organophosphates</value>
     <comment>Commodity HIPOrganophosphates</comment>
+    <source>HIP Organophosphates</source>
   </data>
   <data name="HNShockMount">
     <value>HN Shock Mount</value>
     <comment>Commodity HNShockMount</comment>
+    <source>HN Shock Mount</source>
   </data>
   <data name="HolvaDuellingBlades">
     <value>Holva Duelling Blades</value>
     <comment>Commodity HolvaDuellingBlades</comment>
+    <source>Holva Duelling Blades</source>
   </data>
   <data name="HonestyPills">
     <value>Honesty Pills</value>
     <comment>Commodity HonestyPills</comment>
+    <source>Honesty Pills</source>
   </data>
   <data name="Hostage">
     <value>Hostage</value>
     <comment>Commodity Hostage</comment>
+    <source>Hostage</source>
   </data>
   <data name="HR7221Wheat">
     <value>HR 7221 Wheat</value>
     <comment>Commodity HR7221Wheat</comment>
+    <source>HR 7221 Wheat</source>
   </data>
   <data name="HydrogenFuel">
     <value>Hydrogen Fuel</value>
     <comment>Commodity HydrogenFuel</comment>
+    <source>Hydrogen Fuel</source>
   </data>
   <data name="HydrogenPeroxide">
     <value>Hydrogen Peroxide</value>
     <comment>Commodity HydrogenPeroxide</comment>
+    <source>Hydrogen Peroxide</source>
   </data>
   <data name="IllicitConsignment">
     <value>Kumo Contraband Package</value>
     <comment>Commodity IllicitConsignment</comment>
+    <source>Kumo Contraband Package</source>
   </data>
   <data name="imperialprisoner">
     <value>Imperial Prisoner</value>
     <comment>Commodity imperialprisoner</comment>
+    <source>Imperial Prisoner</source>
   </data>
   <data name="ImperialSlaves">
     <value>Imperial Slaves</value>
     <comment>Commodity ImperialSlaves</comment>
+    <source>Imperial Slaves</source>
   </data>
   <data name="IndiBourbon">
     <value>Indi Bourbon</value>
     <comment>Commodity IndiBourbon</comment>
+    <source>Indi Bourbon</source>
   </data>
   <data name="Indite">
     <value>Indite</value>
     <comment>Commodity Indite</comment>
+    <source>Indite</source>
   </data>
   <data name="Indium">
     <value>Indium</value>
     <comment>Commodity Indium</comment>
+    <source>Indium</source>
   </data>
   <data name="InsulatingMembrane">
     <value>Insulating Membrane</value>
     <comment>Commodity InsulatingMembrane</comment>
+    <source>Insulating Membrane</source>
   </data>
   <data name="IonDistributor">
     <value>Ion Distributor</value>
     <comment>Commodity IonDistributor</comment>
+    <source>Ion Distributor</source>
   </data>
   <data name="Jadeite">
     <value>Jadeite</value>
     <comment>Commodity Jadeite</comment>
+    <source>Jadeite</source>
   </data>
   <data name="JaquesQuinentianStill">
     <value>Jaques Quinentian Still</value>
     <comment>Commodity JaquesQuinentianStill</comment>
+    <source>Jaques Quinentian Still</source>
   </data>
   <data name="JaradharrePuzzleBox">
     <value>Jaradharre Puzzle Box</value>
     <comment>Commodity JaradharrePuzzleBox</comment>
+    <source>Jaradharre Puzzle Box</source>
   </data>
   <data name="JarouaRice">
     <value>Jaroua Rice</value>
     <comment>Commodity JarouaRice</comment>
+    <source>Jaroua Rice</source>
   </data>
   <data name="JotunMookah">
     <value>Jotun Mookah</value>
     <comment>Commodity JotunMookah</comment>
+    <source>Jotun Mookah</source>
   </data>
   <data name="KachiriginLeaches">
     <value>Kachirigin Filter Leeches</value>
     <comment>Commodity KachiriginLeaches</comment>
+    <source>Kachirigin Filter Leeches</source>
   </data>
   <data name="KaineAidSupplies">
     <value>Kaine Aid Supplies</value>
     <comment>Powerplay</comment>
+    <source>Kaine Aid Supplies</source>
   </data>
   <data name="KaineLobbyingMaterial">
     <value>Kaine Lobbying Material</value>
     <comment>Powerplay</comment>
+    <source>Kaine Lobbying Material</source>
   </data>
   <data name="KaineMisinformation">
     <value>Kaine Misinformation</value>
     <comment>Powerplay</comment>
+    <source>Kaine Misinformation</source>
   </data>
   <data name="KamitraCigars">
     <value>Kamitra Cigars</value>
     <comment>Commodity KamitraCigars</comment>
+    <source>Kamitra Cigars</source>
   </data>
   <data name="KamorinHistoricWeapons">
     <value>Kamorin Historic Weapons</value>
     <comment>Commodity KamorinHistoricWeapons</comment>
+    <source>Kamorin Historic Weapons</source>
   </data>
   <data name="KaretiiCouture">
     <value>Karetii Couture</value>
     <comment>Commodity KaretiiCouture</comment>
+    <source>Karetii Couture</source>
   </data>
   <data name="KarsukiLocusts">
     <value>Karsuki Locusts</value>
     <comment>Commodity KarsukiLocusts</comment>
+    <source>Karsuki Locusts</source>
   </data>
   <data name="KinagoInstruments">
     <value>Kinago Violins</value>
     <comment>Commodity KinagoInstruments</comment>
+    <source>Kinago Violins</source>
   </data>
   <data name="KonggaAle">
     <value>Kongga Ale</value>
     <comment>Commodity KonggaAle</comment>
+    <source>Kongga Ale</source>
   </data>
   <data name="KorroKungPellets">
     <value>Koro Kung Pellets</value>
     <comment>Commodity KoroKungPellets</comment>
+    <source>Koro Kung Pellets</source>
   </data>
   <data name="Landmines">
     <value>Landmines</value>
     <comment>Commodity Landmines</comment>
+    <source>Landmines</source>
   </data>
   <data name="Lanthanum">
     <value>Lanthanum</value>
     <comment>Commodity Lanthanum</comment>
+    <source>Lanthanum</source>
   </data>
   <data name="LargeExplorationDataCash">
     <value>Large Survey Data Cache</value>
     <comment>Commodity LargeExplorationDataCash</comment>
+    <source>Large Survey Data Cache</source>
   </data>
   <data name="LavianBrandy">
     <value>Lavian Brandy</value>
     <comment>Commodity LavianBrandy</comment>
+    <source>Lavian Brandy</source>
   </data>
   <data name="lavignycorruptiondossiers">
     <value>Lavigny Corruption Reports</value>
     <comment>Commodity lavignycorruptiondossiers</comment>
+    <source>Lavigny Corruption Reports</source>
   </data>
   <data name="LavignyFieldSupplies">
     <value>Lavigny Field Supplies</value>
     <comment>Commodity LavignyFieldSupplies</comment>
+    <source>Lavigny Field Supplies</source>
   </data>
   <data name="lavignygarisonsupplies">
     <value>Lavigny Garrison Supplies</value>
     <comment>Commodity lavignygarisonsupplies</comment>
+    <source>Lavigny Garrison Supplies</source>
   </data>
   <data name="LavignyStrategicReports">
     <value>Lavigny Strategic Reports</value>
     <comment>Powerplay</comment>
+    <source>Lavigny Strategic Reports</source>
   </data>
   <data name="Leather">
     <value>Leather</value>
     <comment>Commodity Leather</comment>
+    <source>Leather</source>
   </data>
   <data name="LeestianEvilJuice">
     <value>Leestian Evil Juice</value>
     <comment>Commodity LeestianEvilJuice</comment>
+    <source>Leestian Evil Juice</source>
   </data>
   <data name="Lepidolite">
     <value>Lepidolite</value>
     <comment>Commodity Lepidolite</comment>
+    <source>Lepidolite</source>
   </data>
   <data name="LFTVoidExtractCoffee">
     <value>Void Extract Coffee</value>
     <comment>Commodity VoidExtractCoffee</comment>
+    <source>Void Extract Coffee</source>
   </data>
   <data name="LiberalCampaignMaterials">
     <value>Liberal Propaganda</value>
     <comment>Commodity LiberalCampaignMaterials</comment>
+    <source>Liberal Propaganda</source>
   </data>
   <data name="LiquidOxygen">
     <value>Liquid oxygen</value>
     <comment>Commodity LiquidOxygen</comment>
+    <source>Liquid oxygen</source>
   </data>
   <data name="Liquor">
     <value>Liquor</value>
     <comment>Commodity Liquor</comment>
+    <source>Liquor</source>
   </data>
   <data name="Lithium">
     <value>Lithium</value>
     <comment>Commodity Lithium</comment>
+    <source>Lithium</source>
   </data>
   <data name="LithiumHydroxide">
     <value>Lithium Hydroxide</value>
     <comment>Commodity LithiumHydroxide</comment>
+    <source>Lithium Hydroxide</source>
   </data>
   <data name="LiveHecateSeaWorms">
     <value>Live Hecate Sea Worms</value>
     <comment>Commodity LiveHecateSeaWorms</comment>
+    <source>Live Hecate Sea Worms</source>
   </data>
   <data name="LoanedArms">
     <value>Marked Military Arms</value>
     <comment>Commodity LoanedArms</comment>
+    <source>Marked Military Arms</source>
   </data>
   <data name="LowTemperatureDiamond">
     <value>Low Temperature Diamonds</value>
     <comment>Commodity LowTemperatureDiamond</comment>
+    <source>Low Temperature Diamonds</source>
   </data>
   <data name="LTTHypersweet">
     <value>LTT Hypersweet</value>
     <comment>Commodity LTTHypersweet</comment>
+    <source>LTT Hypersweet</source>
   </data>
   <data name="LyraeWeed">
     <value>Lyrae Weed</value>
     <comment>Commodity LyraeWeed</comment>
+    <source>Lyrae Weed</source>
   </data>
   <data name="M_TissueSample_Fluid">
     <value>Mollusc Fluid</value>
     <comment>Commodity M_TissueSample_Fluid</comment>
+    <source>Mollusc Fluid</source>
   </data>
   <data name="M_TissueSample_Nerves">
     <value>Mollusc Brain Tissue</value>
     <comment>Commodity M_TissueSample_Nerves</comment>
+    <source>Mollusc Brain Tissue</source>
   </data>
   <data name="M_TissueSample_Soft">
     <value>Mollusc Soft tissue</value>
     <comment>Commodity M_TissueSample_Soft</comment>
+    <source>Mollusc Soft tissue</source>
   </data>
   <data name="M3_TissueSample_Membrane">
     <value>Mollusc Membrane</value>
     <comment>Commodity M3_TissueSample_Membrane</comment>
+    <source>Mollusc Membrane</source>
   </data>
   <data name="M3_TissueSample_Mycelium">
     <value>Mollusc Mycelium</value>
     <comment>Commodity M3_TissueSample_Mycelium</comment>
+    <source>Mollusc Mycelium</source>
   </data>
   <data name="M3_TissueSample_Spores">
     <value>Mollusc Spores</value>
     <comment>Commodity M3_TissueSample_Spores</comment>
+    <source>Mollusc Spores</source>
   </data>
   <data name="MagneticEmitterCoil">
     <value>Magnetic Emitter Coil</value>
     <comment>Commodity MagneticEmitterCoil</comment>
+    <source>Magnetic Emitter Coil</source>
   </data>
   <data name="MarineSupplies">
     <value>Marine Equipment</value>
     <comment>Commodity MarineSupplies</comment>
+    <source>Marine Equipment</source>
   </data>
   <data name="MarkedSlaves">
     <value>Marked Slaves</value>
     <comment>Commodity MarkedSlaves</comment>
+    <source>Marked Slaves</source>
   </data>
   <data name="MasterChefs">
     <value>Master Chefs</value>
     <comment>Commodity MasterChefs</comment>
+    <source>Master Chefs</source>
   </data>
   <data name="MechucosHighTea">
     <value>Mechucos High Tea</value>
     <comment>Commodity MechucosHighTea</comment>
+    <source>Mechucos High Tea</source>
   </data>
   <data name="MedbStarlube">
     <value>Medb Starlube</value>
     <comment>Commodity MedbStarlube</comment>
+    <source>Medb Starlube</source>
   </data>
   <data name="MedicalDiagnosticEquipment">
     <value>Medical Diagnostic Equipment</value>
     <comment>Commodity MedicalDiagnosticEquipment</comment>
+    <source>Medical Diagnostic Equipment</source>
   </data>
   <data name="MetaAlloys">
     <value>Meta-Alloys</value>
     <comment>Commodity MetaAlloys</comment>
+    <source>Meta-Alloys</source>
   </data>
   <data name="MethaneClathrate">
     <value>Methane Clathrate</value>
     <comment>Commodity MethaneClathrate</comment>
+    <source>Methane Clathrate</source>
   </data>
   <data name="MethanolMonohydrateCrystals">
     <value>Methanol Monohydrate</value>
     <comment>Commodity MethanolMonohydrateCrystals</comment>
+    <source>Methanol Monohydrate</source>
   </data>
   <data name="MicroControllers">
     <value>Micro Controllers</value>
     <comment>Commodity MicroControllers</comment>
+    <source>Micro Controllers</source>
   </data>
   <data name="MilitaryGradeFabrics">
     <value>Military Grade Fabrics</value>
     <comment>Commodity MilitaryGradeFabrics</comment>
+    <source>Military Grade Fabrics</source>
   </data>
   <data name="MilitaryIntelligence">
     <value>Military Intelligence</value>
     <comment>Commodity MilitaryIntelligence</comment>
+    <source>Military Intelligence</source>
   </data>
   <data name="MineralExtractors">
     <value>Mineral Extractors</value>
     <comment>Commodity MineralExtractors</comment>
+    <source>Mineral Extractors</source>
   </data>
   <data name="MineralOil">
     <value>Mineral Oil</value>
     <comment>Commodity MineralOil</comment>
+    <source>Mineral Oil</source>
   </data>
   <data name="ModularTerminals">
     <value>Modular Terminals</value>
     <comment>Commodity ModularTerminals</comment>
+    <source>Modular Terminals</source>
   </data>
   <data name="Moissanite">
     <value>Moissanite</value>
     <comment>Commodity Moissanite</comment>
+    <source>Moissanite</source>
   </data>
   <data name="MokojingBeastFeast">
     <value>Mokojing Beast Feast</value>
     <comment>Commodity MokojingBeastFeast</comment>
+    <source>Mokojing Beast Feast</source>
   </data>
   <data name="MomusBogSpaniel">
     <value>Momus Bog Spaniel</value>
     <comment>Commodity MomusBogSpaniel</comment>
+    <source>Momus Bog Spaniel</source>
   </data>
   <data name="Monazite">
     <value>Monazite</value>
     <comment>Commodity Monazite</comment>
+    <source>Monazite</source>
   </data>
   <data name="MotronaExperienceJelly">
     <value>Motrona Experience Jelly</value>
     <comment>Commodity MotronaExperienceJelly</comment>
+    <source>Motrona Experience Jelly</source>
   </data>
   <data name="MukusubiiChitinOs">
     <value>Mukusubii Chitin-Os</value>
     <comment>Commodity MukusubiiChitin_Os</comment>
+    <source>Mukusubii Chitin-Os</source>
   </data>
   <data name="MulachiGiantFungus">
     <value>Mulachi Giant Fungus</value>
     <comment>Commodity MulachiGiantFungus</comment>
+    <source>Mulachi Giant Fungus</source>
   </data>
   <data name="Musgravite">
     <value>Musgravite</value>
     <comment>Commodity Musgravite</comment>
+    <source>Musgravite</source>
   </data>
   <data name="MuTomImager">
     <value>Muon Imager</value>
     <comment>Commodity MuTomImager</comment>
+    <source>Muon Imager</source>
   </data>
   <data name="MysteriousIdol">
     <value>Mysterious Idol</value>
     <comment>Commodity MysteriousIdol</comment>
+    <source>Mysterious Idol</source>
   </data>
   <data name="Nanobreakers">
     <value>Nanobreakers</value>
     <comment>Commodity Nanobreakers</comment>
+    <source>Nanobreakers</source>
   </data>
   <data name="Nanomedicines">
     <value>Nanomedicines</value>
     <comment>Commodity Nanomedicines</comment>
+    <source>Nanomedicines</source>
   </data>
   <data name="NaturalFabrics">
     <value>Natural Fabrics</value>
     <comment>Commodity NaturalFabrics</comment>
+    <source>Natural Fabrics</source>
   </data>
   <data name="NeofabricInsulation">
     <value>Neofabric Insulation</value>
     <comment>Commodity NeofabricInsulation</comment>
+    <source>Neofabric Insulation</source>
   </data>
   <data name="NeritusBerries">
     <value>Neritus Berries</value>
     <comment>Commodity NeritusBerries</comment>
+    <source>Neritus Berries</source>
   </data>
   <data name="NerveAgents">
     <value>Nerve Agents</value>
     <comment>Commodity NerveAgents</comment>
+    <source>Nerve Agents</source>
   </data>
   <data name="NgadandariFireOpals">
     <value>Ngadandari Fire Opals</value>
     <comment>Commodity NgadandariFireOpals</comment>
+    <source>Ngadandari Fire Opals</source>
   </data>
   <data name="NgunaModernAntiques">
     <value>Nguna Modern Antiques</value>
     <comment>Commodity NgunaModernAntiques</comment>
+    <source>Nguna Modern Antiques</source>
   </data>
   <data name="NjangariSaddles">
     <value>Njangari Saddles</value>
     <comment>Commodity NjangariSaddles</comment>
+    <source>Njangari Saddles</source>
   </data>
   <data name="NonEuclidianExotanks">
     <value>Non Euclidian Exotanks</value>
     <comment>Commodity NonEuclidianExotanks</comment>
+    <source>Non Euclidian Exotanks</source>
   </data>
   <data name="NonLethalWeapons">
     <value>Non-Lethal Weapons</value>
     <comment>Commodity NonLethalWeapons</comment>
+    <source>Non-Lethal Weapons</source>
   </data>
   <data name="OccupiedCryoPod">
     <value>Occupied Escape Pod</value>
     <comment>Commodity OccupiedCryoPod</comment>
+    <source>Occupied Escape Pod</source>
   </data>
   <data name="OchoengChillies">
     <value>Ochoeng Chillies</value>
     <comment>Commodity OchoengChillies</comment>
+    <source>Ochoeng Chillies</source>
   </data>
   <data name="OnionHead">
     <value>Onion Head</value>
     <comment>Commodity OnionHead</comment>
+    <source>Onion Head</source>
   </data>
   <data name="OnionHeadA">
     <value>Onionhead Alpha Strain</value>
     <comment>Commodity OnionheadAlphaStrain</comment>
+    <source>Onionhead Alpha Strain</source>
   </data>
   <data name="OnionHeadB">
     <value>Onionhead Beta Strain</value>
     <comment>Commodity OnionheadBetaStrain</comment>
+    <source>Onionhead Beta Strain</source>
   </data>
   <data name="OnionHeadC">
     <value>Onionhead Gamma Strain</value>
     <comment>Commodity Onionhead Gamma Strain</comment>
+    <source>Onionhead Gamma Strain</source>
   </data>
   <data name="OnionheadDerivatives">
     <value>Onionhead Derivatives</value>
     <comment>Commodity OnionheadDerivatives</comment>
+    <source>Onionhead Derivatives</source>
   </data>
   <data name="OnionheadSamples">
     <value>Onionhead Samples</value>
     <comment>Commodity OnionheadSamples</comment>
+    <source>Onionhead Samples</source>
   </data>
   <data name="Opal">
     <value>Void Opal</value>
     <comment>Commodity Opal</comment>
+    <source>Void Opal</source>
   </data>
   <data name="OphiuchiExinoArtefacts">
     <value>Ophiuch Exino Artefacts</value>
     <comment>Commodity OphiuchExinoArtefacts</comment>
+    <source>Ophiuch Exino Artefacts</source>
   </data>
   <data name="OrrerianViciousBrew">
     <value>Orrerian Vicious Brew</value>
     <comment>Commodity OrrerianViciousBrew</comment>
+    <source>Orrerian Vicious Brew</source>
   </data>
   <data name="Osmium">
     <value>Osmium</value>
     <comment>Commodity Osmium</comment>
+    <source>Osmium</source>
   </data>
   <data name="OutOfDateGoods">
     <value>Out Of Date Goods</value>
     <comment>Commodity OutOfDateGoods</comment>
+    <source>Out Of Date Goods</source>
   </data>
   <data name="P_ParticulateSample">
     <value>Anomaly Particles</value>
     <comment>Commodity P_ParticulateSample</comment>
+    <source>Anomaly Particles</source>
   </data>
   <data name="Painite">
     <value>Painite</value>
     <comment>Commodity Painite</comment>
+    <source>Painite</source>
   </data>
   <data name="Palladium">
     <value>Palladium</value>
     <comment>Commodity Palladium</comment>
+    <source>Palladium</source>
   </data>
   <data name="PantaaPrayerSticks">
     <value>Pantaa Prayer Sticks</value>
     <comment>Commodity PantaaPrayerSticks</comment>
+    <source>Pantaa Prayer Sticks</source>
   </data>
   <data name="PatreusFieldSupplies">
     <value>Patreus Field Supplies</value>
     <comment>Commodity PatreusFieldSupplies</comment>
+    <source>Patreus Field Supplies</source>
   </data>
   <data name="PatreusGarisonSupplies">
     <value>Patreus Garrison Supplies</value>
     <comment>Commodity PatreusGarisonSupplies</comment>
+    <source>Patreus Garrison Supplies</source>
   </data>
   <data name="PavonisEarGrubs">
     <value>Pavonis Ear Grubs</value>
     <comment>Commodity PavonisEarGrubs</comment>
+    <source>Pavonis Ear Grubs</source>
   </data>
   <data name="PerformanceEnhancers">
     <value>Performance Enhancers</value>
     <comment>Commodity PerformanceEnhancers</comment>
+    <source>Performance Enhancers</source>
   </data>
   <data name="PersonalEffects">
     <value>Personal Effects</value>
     <comment>Commodity PersonalEffects</comment>
+    <source>Personal Effects</source>
   </data>
   <data name="PersonalGifts">
     <value>Festive Gifts</value>
     <comment>Commodity.PersonalGifts</comment>
+    <source>Festive Gifts</source>
   </data>
   <data name="PersonalWeapons">
     <value>Personal Weapons</value>
     <comment>Commodity PersonalWeapons</comment>
+    <source>Personal Weapons</source>
   </data>
   <data name="Pesticides">
     <value>Pesticides</value>
     <comment>Commodity Pesticides</comment>
+    <source>Pesticides</source>
   </data>
   <data name="Platinum">
     <value>Platinum</value>
     <comment>Commodity Platinum</comment>
+    <source>Platinum</source>
   </data>
   <data name="PlatinumAloy">
     <value>Platinum Alloy</value>
     <comment>Commodity PlatinumAloy</comment>
+    <source>Platinum Alloy</source>
   </data>
   <data name="PoliticalPrisoner">
     <value>Political Prisoner</value>
     <comment>Commodity PoliticalPrisoner</comment>
+    <source>Political Prisoner</source>
   </data>
   <data name="Polymers">
     <value>Polymers</value>
     <comment>Commodity Polymers</comment>
+    <source>Polymers</source>
   </data>
   <data name="PowerConverter">
     <value>Power Converter</value>
     <comment>Commodity PowerConverter</comment>
+    <source>Power Converter</source>
   </data>
   <data name="PowerGenerators">
     <value>Power Generators</value>
     <comment>Commodity PowerGenerators</comment>
+    <source>Power Generators</source>
   </data>
   <data name="PowerGridAssembly">
     <value>Energy Grid Assembly</value>
     <comment>Commodity PowerGridAssembly</comment>
+    <source>Energy Grid Assembly</source>
   </data>
   <data name="PowerTransferConduits">
     <value>Power Transfer Bus</value>
     <comment>Commodity PowerTransferConduits</comment>
+    <source>Power Transfer Bus</source>
   </data>
   <data name="Praseodymium">
     <value>Praseodymium</value>
     <comment>Commodity Praseodymium</comment>
+    <source>Praseodymium</source>
   </data>
   <data name="PreciousGems">
     <value>Precious Gems</value>
     <comment>Commodity PreciousGems</comment>
+    <source>Precious Gems</source>
   </data>
   <data name="ProgenitorCells">
     <value>Progenitor Cells</value>
     <comment>Commodity ProgenitorCells</comment>
+    <source>Progenitor Cells</source>
   </data>
   <data name="ProhibitedResearchMaterials">
     <value>Prohibited Research Materials</value>
     <comment>Commodity ProhibitedResearchMaterials</comment>
+    <source>Prohibited Research Materials</source>
   </data>
   <data name="Pyrophyllite">
     <value>Pyrophyllite</value>
     <comment>Commodity Pyrophyllite</comment>
+    <source>Pyrophyllite</source>
   </data>
   <data name="RadiationBaffle">
     <value>Radiation Baffle</value>
     <comment>Commodity RadiationBaffle</comment>
+    <source>Radiation Baffle</source>
   </data>
   <data name="RajukruStoves">
     <value>Rajukru Multi-Stoves</value>
     <comment>Commodity RajukruStoves</comment>
+    <source>Rajukru Multi-Stoves</source>
   </data>
   <data name="RapaBaoSnakeSkins">
     <value>Rapa Bao Snake Skins</value>
     <comment>Commodity RapaBaoSnakeSkins</comment>
+    <source>Rapa Bao Snake Skins</source>
   </data>
   <data name="ReactiveArmour">
     <value>Reactive Armour</value>
     <comment>Commodity ReactiveArmour</comment>
+    <source>Reactive Armour</source>
   </data>
   <data name="ReinforcedMountingPlate">
     <value>Reinforced Mounting Plate</value>
     <comment>Commodity ReinforcedMountingPlate</comment>
+    <source>Reinforced Mounting Plate</source>
   </data>
   <data name="RepublicanFieldSupplies">
     <value>Archer's Field Supplies</value>
     <comment>Commodity RepublicanFieldSupplies</comment>
+    <source>Archer's Field Supplies</source>
   </data>
   <data name="RepublicanGarisonSupplies">
     <value>Archer Garrison Supplies</value>
     <comment>Commodity RepublicanGarisonSupplies</comment>
+    <source>Archer Garrison Supplies</source>
   </data>
   <data name="ResonatingSeparators">
     <value>Resonating Separators</value>
     <comment>Commodity ResonatingSeparators</comment>
+    <source>Resonating Separators</source>
   </data>
   <data name="RestrictedIntel">
     <value>Archer's Restricted Intel</value>
     <comment>Commodity RestrictedIntel</comment>
+    <source>Archer's Restricted Intel</source>
   </data>
   <data name="RestrictedPackage">
     <value>Core Restricted Package</value>
     <comment>Commodity RestrictedPackage</comment>
+    <source>Core Restricted Package</source>
   </data>
   <data name="Rhodplumsite">
     <value>Rhodplumsite</value>
     <comment>Commodity Rhodplumsite</comment>
+    <source>Rhodplumsite</source>
   </data>
   <data name="Robotics">
     <value>Robotics</value>
     <comment>Commodity Robotics</comment>
+    <source>Robotics</source>
   </data>
   <data name="RockforthFertiliser">
     <value>Rockforth Fertiliser</value>
     <comment>Commodity RockforthFertiliser</comment>
+    <source>Rockforth Fertiliser</source>
   </data>
   <data name="RusaniOldSmokey">
     <value>Rusani Old Smokey</value>
     <comment>Commodity RusaniOldSmokey</comment>
+    <source>Rusani Old Smokey</source>
   </data>
   <data name="Rutile">
     <value>Rutile</value>
     <comment>Commodity Rutile</comment>
+    <source>Rutile</source>
   </data>
   <data name="S_TissueSample_Cells">
     <value>Pod Core Tissue</value>
     <comment>Commodity S_TissueSample_Cells</comment>
+    <source>Pod Core Tissue</source>
   </data>
   <data name="S_TissueSample_Core">
     <value>Pod Surface Tissue</value>
     <comment>Commodity S_TissueSample_Core</comment>
+    <source>Pod Surface Tissue</source>
   </data>
   <data name="S_TissueSample_Surface">
     <value>Pod Dead Tissue</value>
     <comment>Commodity S_TissueSample_Surface</comment>
+    <source>Pod Dead Tissue</source>
   </data>
   <data name="S6_TissueSample_Cells">
     <value>Pod Outer Tissue</value>
     <comment>Commodity S6_TissueSample_Cells</comment>
+    <source>Pod Outer Tissue</source>
   </data>
   <data name="S6_TissueSample_Coenosarc">
     <value>Pod Shell Tissue</value>
     <comment>Commodity S6_TissueSample_Coenosarc</comment>
+    <source>Pod Shell Tissue</source>
   </data>
   <data name="S6_TissueSample_Mesoglea">
     <value>Pod Mesoglea</value>
     <comment>Commodity S6_TissueSample_Mesoglea</comment>
+    <source>Pod Mesoglea</source>
   </data>
   <data name="S9_TissueSample_Shell">
     <value>Pod Tissue</value>
     <comment>Commodity S9_TissueSample_Shell</comment>
+    <source>Pod Tissue</source>
   </data>
   <data name="Samarium">
     <value>Samarium</value>
     <comment>Commodity Samarium</comment>
+    <source>Samarium</source>
   </data>
   <data name="SanumaDecorativeMeat">
     <value>Sanuma Decorative Meat</value>
     <comment>(Deprecated) Commodity SanumaDecorativeMeat</comment>
+    <source>Sanuma Decorative Meat</source>
   </data>
   <data name="SanumaMEAT">
     <value>Sanuma Decorative Meat</value>
     <comment>Commodity SanumaMEAT</comment>
+    <source>Sanuma Decorative Meat</source>
   </data>
   <data name="SAP8CoreContainer">
     <value>Sap 8 Core Container</value>
     <comment>Commodity SAP8CoreContainer</comment>
+    <source>Sap 8 Core Container</source>
   </data>
   <data name="SaxonWine">
     <value>Saxon Wine</value>
     <comment>Commodity SaxonWine</comment>
+    <source>Saxon Wine</source>
   </data>
   <data name="ScientificResearch">
     <value>Scientific Research</value>
     <comment>Commodity ScientificResearch</comment>
+    <source>Scientific Research</source>
   </data>
   <data name="ScientificSamples">
     <value>Scientific Samples</value>
     <comment>Commodity ScientificSamples</comment>
+    <source>Scientific Samples</source>
   </data>
   <data name="Scrap">
     <value>Scrap</value>
     <comment>Commodity Scrap</comment>
+    <source>Scrap</source>
   </data>
   <data name="Semiconductors">
     <value>Semiconductors</value>
     <comment>Commodity Semiconductors</comment>
+    <source>Semiconductors</source>
   </data>
   <data name="Serendibite">
     <value>Serendibite</value>
     <comment>Commodity Serendibite</comment>
+    <source>Serendibite</source>
   </data>
   <data name="ShansCharisOrchid">
     <value>Shan's Charis Orchid</value>
     <comment>Commodity ShansCharisOrchid</comment>
+    <source>Shan's Charis Orchid</source>
   </data>
   <data name="Silver">
     <value>Silver</value>
     <comment>Commodity Silver</comment>
+    <source>Silver</source>
   </data>
   <data name="SiriusCommercialContracts">
     <value>Sirius Corporate Contracts</value>
     <comment>Commodity SiriusCommercialContracts</comment>
+    <source>Sirius Corporate Contracts</source>
   </data>
   <data name="SiriusFranchisePackage">
     <value>Sirius Franchise Package</value>
     <comment>Commodity SiriusFranchisePackage</comment>
+    <source>Sirius Franchise Package</source>
   </data>
   <data name="SiriusIndustrialEquipment">
     <value>Sirius Industrial Equipment</value>
     <comment>Commodity SiriusIndustrialEquipment</comment>
+    <source>Sirius Industrial Equipment</source>
   </data>
   <data name="SkimerComponents">
     <value>Skimmer Components</value>
     <comment>Commodity SkimerComponents</comment>
+    <source>Skimmer Components</source>
   </data>
   <data name="Slaves">
     <value>Slaves</value>
     <comment>Commodity Slaves</comment>
+    <source>Slaves</source>
   </data>
   <data name="SmallExplorationDataCash">
     <value>Small Survey Data Cache</value>
     <comment>Commodity SmallExplorationDataCash</comment>
+    <source>Small Survey Data Cache</source>
   </data>
   <data name="SoontillRelics">
     <value>Soontill Relics</value>
     <comment>Commodity SoontillRelics</comment>
+    <source>Soontill Relics</source>
   </data>
   <data name="SothisCrystallineGold">
     <value>Sothis Crystalline Gold</value>
     <comment>Commodity SothisCrystallineGold</comment>
+    <source>Sothis Crystalline Gold</source>
   </data>
   <data name="SpacePioneerRelics">
     <value>Space Pioneer Relics</value>
     <comment>Commodity SpacePioneerRelics</comment>
+    <source>Space Pioneer Relics</source>
   </data>
   <data name="Steel">
     <value>Steel</value>
     <comment>Steel commodity</comment>
+    <source>Steel</source>
   </data>
   <data name="StructuralRegulators">
     <value>Structural Regulators</value>
     <comment>Commodity StructuralRegulators</comment>
+    <source>Structural Regulators</source>
   </data>
   <data name="Superconductors">
     <value>Superconductors</value>
     <comment>Commodity Superconductors</comment>
+    <source>Superconductors</source>
   </data>
   <data name="SurfaceStabilisers">
     <value>Surface Stabilisers</value>
     <comment>Commodity SurfaceStabilisers</comment>
+    <source>Surface Stabilisers</source>
   </data>
   <data name="SurvivalEquipment">
     <value>Survival Equipment</value>
     <comment>Commodity SurvivalEquipment</comment>
+    <source>Survival Equipment</source>
   </data>
   <data name="SyntheticFabrics">
     <value>Synthetic Fabrics</value>
     <comment>Commodity SyntheticFabrics</comment>
+    <source>Synthetic Fabrics</source>
   </data>
   <data name="SyntheticMeat">
     <value>Synthetic Meat</value>
     <comment>Commodity SyntheticMeat</comment>
+    <source>Synthetic Meat</source>
   </data>
   <data name="SyntheticReagents">
     <value>Synthetic Reagents</value>
     <comment>Commodity SyntheticReagents</comment>
+    <source>Synthetic Reagents</source>
   </data>
   <data name="Taaffeite">
     <value>Taaffeite</value>
     <comment>Commodity Taaffeite</comment>
+    <source>Taaffeite</source>
   </data>
   <data name="TacticalData">
     <value>Tactical Data</value>
     <comment>Commodity TacticalData</comment>
+    <source>Tactical Data</source>
   </data>
   <data name="TanmarkTranquilTea">
     <value>Tanmark Tranquil Tea</value>
     <comment>Commodity TanmarkTranquilTea</comment>
+    <source>Tanmark Tranquil Tea</source>
   </data>
   <data name="Tantalum">
     <value>Tantalum</value>
     <comment>Commodity Tantalum</comment>
+    <source>Tantalum</source>
   </data>
   <data name="TarachTorSpice">
     <value>Tarach Spice</value>
     <comment>Commodity TarachTorSpice</comment>
+    <source>Tarach Spice</source>
   </data>
   <data name="TauriChimes">
     <value>Tauri Chimes</value>
     <comment>Commodity TauriChimes</comment>
+    <source>Tauri Chimes</source>
   </data>
   <data name="Tea">
     <value>Tea</value>
     <comment>Commodity Tea</comment>
+    <source>Tea</source>
   </data>
   <data name="TelemetrySuite">
     <value>Telemetry Suite</value>
     <comment>Commodity TelemetrySuite</comment>
+    <source>Telemetry Suite</source>
   </data>
   <data name="TerrainEnrichmentSystems">
     <value>Land Enrichment Systems</value>
     <comment>Commodity TerrainEnrichmentSystems</comment>
+    <source>Land Enrichment Systems</source>
   </data>
   <data name="TerraMaterBloodBores">
     <value>Terra Mater Blood Bores</value>
     <comment>Commodity TerraMaterBloodBores</comment>
+    <source>Terra Mater Blood Bores</source>
   </data>
   <data name="Thallium">
     <value>Thallium</value>
     <comment>Commodity Thallium</comment>
+    <source>Thallium</source>
   </data>
   <data name="ThargoidBoneFragments">
     <value>Bone Fragments</value>
     <comment>Commodity ThargoidBoneFragments</comment>
+    <source>Bone Fragments</source>
   </data>
   <data name="ThargoidCystSpecimen">
     <value>Cyst Specimen</value>
     <comment>Commodity ThargoidCystSpecimen</comment>
+    <source>Cyst Specimen</source>
   </data>
   <data name="ThargoidGeneratorTissueSample">
     <value>Caustic Tissue Sample</value>
     <comment>Commodity ThargoidGeneratorTissueSample</comment>
+    <source>Caustic Tissue Sample</source>
   </data>
   <data name="ThargoidHeart">
     <value>Thargoid Heart</value>
     <comment>Commodity ThargoidHeart</comment>
+    <source>Thargoid Heart</source>
   </data>
   <data name="ThargoidOrganSample">
     <value>Organ Sample</value>
     <comment>Commodity ThargoidOrganSample</comment>
+    <source>Organ Sample</source>
   </data>
   <data name="ThargoidPod">
     <value>Thargoid Bio-storage Capsule</value>
     <comment>Commodity ThargoidPod</comment>
+    <source>Thargoid Bio-storage Capsule</source>
   </data>
   <data name="ThargoidScoutTissueSample">
     <value>Thargoid Scout Tissue Sample</value>
     <comment>Commodity ThargoidScoutTissueSample</comment>
+    <source>Thargoid Scout Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType1">
     <value>Thargoid Cyclops Tissue Sample</value>
     <comment>Commodity ThargoidTissueSampleType1</comment>
+    <source>Thargoid Cyclops Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType10a">
     <value>Titan Maw Deep Tissue Sample</value>
     <comment>Commodity ThargoidTissueSampleType10a</comment>
+    <source>Titan Maw Deep Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType10b">
     <value>Titan Maw Tissue Sample</value>
     <comment>Commodity ThargoidTissueSampleType10b</comment>
+    <source>Titan Maw Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType10c">
     <value>Titan Maw Partial Tissue Sample</value>
     <comment>Commodity ThargoidTissueSampleType10c</comment>
+    <source>Titan Maw Partial Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType2">
     <value>Thargoid Basilisk Tissue Sample</value>
     <comment>Commodity ThargoidTissueSampleType2</comment>
+    <source>Thargoid Basilisk Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType3">
     <value>Thargoid Medusa Tissue Sample</value>
     <comment>Commodity ThargoidTissueSampleType3</comment>
+    <source>Thargoid Medusa Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType4">
     <value>Thargoid Hydra Tissue Sample</value>
     <comment>Commodity ThargoidTissueSampleType4</comment>
+    <source>Thargoid Hydra Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType5">
     <value>Thargoid Orthrus Tissue Sample</value>
     <comment>Commodity ThargoidTissueSampleType5</comment>
+    <source>Thargoid Orthrus Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType6">
     <value>Thargoid Glaive Tissue Sample</value>
     <comment>Commodity ThargoidTissueSampleType6</comment>
+    <source>Thargoid Glaive Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType7">
     <value>Thargoid Scythe Tissue Sample</value>
     <comment>Commodity ThargoidTissueSampleType7</comment>
+    <source>Thargoid Scythe Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType9a">
     <value>Titan Deep Tissue Sample</value>
     <comment>Commodity ThargoidTissueSampleType9a</comment>
+    <source>Titan Deep Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType9b">
     <value>Titan Tissue Sample</value>
     <comment>Commodity ThargoidTissueSampleType9b</comment>
+    <source>Titan Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType9c">
     <value>Titan Partial Tissue Sample</value>
     <comment>Commodity ThargoidTissueSampleType9c</comment>
+    <source>Titan Partial Tissue Sample</source>
   </data>
   <data name="ThargoidTitanDriveComponent">
     <value>Thargoid Titan Drive Component</value>
     <comment>Commodity ThargoidTitanDriveComponent</comment>
+    <source>Thargoid Titan Drive Component</source>
   </data>
   <data name="TheHuttonMug">
     <value>The Hutton Mug</value>
     <comment>Commodity TheHuttonMug</comment>
+    <source>The Hutton Mug</source>
   </data>
   <data name="ThermalCoolingUnits">
     <value>Thermal Cooling Units</value>
     <comment>Commodity ThermalCoolingUnits</comment>
+    <source>Thermal Cooling Units</source>
   </data>
   <data name="Thorium">
     <value>Thorium</value>
     <comment>Commodity Thorium</comment>
+    <source>Thorium</source>
   </data>
   <data name="ThrutisCream">
     <value>Thrutis Cream</value>
     <comment>Commodity ThrutisCream</comment>
+    <source>Thrutis Cream</source>
   </data>
   <data name="TiegfriesSynthSilk">
     <value>Tiegfries Synth Silk</value>
     <comment>Commodity TiegfriesSynthSilk</comment>
+    <source>Tiegfries Synth Silk</source>
   </data>
   <data name="TimeCapsule">
     <value>Time Capsule</value>
     <comment>Commodity TimeCapsule</comment>
+    <source>Time Capsule</source>
   </data>
   <data name="TiolceWaste2PasteUnits">
     <value>Tiolce Waste2Paste Units</value>
     <comment>Commodity TiolceWaste2PasteUnits</comment>
+    <source>Tiolce Waste2Paste Units</source>
   </data>
   <data name="Titanium">
     <value>Titanium</value>
     <comment>Commodity Titanium</comment>
+    <source>Titanium</source>
   </data>
   <data name="Tobacco">
     <value>Tobacco</value>
     <comment>Commodity Tobacco</comment>
+    <source>Tobacco</source>
   </data>
   <data name="torvalcommercialcontracts">
     <value>Torval Commercial Contracts</value>
     <comment>Commodity torvalcommercialcontracts</comment>
+    <source>Torval Commercial Contracts</source>
   </data>
   <data name="torvaldeeds">
     <value>Torval Deed</value>
     <comment>Commodity torvaldeeds</comment>
+    <source>Torval Deed</source>
   </data>
   <data name="ToxandjiVirocide">
     <value>Toxandji Virocide</value>
     <comment>Commodity ToxandjiVirocide</comment>
+    <source>Toxandji Virocide</source>
   </data>
   <data name="ToxicWaste">
     <value>Toxic Waste</value>
     <comment>Commodity ToxicWaste</comment>
+    <source>Toxic Waste</source>
   </data>
   <data name="TransgenicOnionHead">
     <value>Lucan Onionhead</value>
     <comment>Commodity TransgenicOnionHead</comment>
+    <source>Lucan Onionhead</source>
   </data>
   <data name="TrinketsOfFortune">
     <value>Trinkets Of Hidden Fortune</value>
     <comment>Commodity TrinketsOfFortune</comment>
+    <source>Trinkets Of Hidden Fortune</source>
   </data>
   <data name="Tritium">
     <value>Tritium</value>
     <comment>Commodity Tritium</comment>
+    <source>Tritium</source>
   </data>
   <data name="undergroundsupport">
     <value>Grom Underground Support</value>
     <comment>Commodity undergroundsupport</comment>
+    <source>Grom Underground Support</source>
   </data>
   <data name="Unknown">
     <value>Unknown</value>
     <comment>Commodity Unknown</comment>
+    <source>Unknown</source>
   </data>
   <data name="UnknownArtifact">
     <value>Thargoid Sensor</value>
     <comment>Commodity UnknownArtifact</comment>
+    <source>Thargoid Sensor</source>
   </data>
   <data name="UnknownArtifact2">
     <value>Thargoid Probe</value>
     <comment>Commodity UnknownArtifact2</comment>
+    <source>Thargoid Probe</source>
   </data>
   <data name="UnknownArtifact3">
     <value>Thargoid Link</value>
     <comment>Commodity UnknownArtifact3</comment>
+    <source>Thargoid Link</source>
   </data>
   <data name="UnknownBiologicalMatter">
     <value>Thargoid Biological Matter</value>
     <comment>Commodity UnknownBiologicalMatter</comment>
+    <source>Thargoid Biological Matter</source>
   </data>
   <data name="UnknownMineral">
     <value>Impure Spire Mineral</value>
     <comment>Commodity UnknownMineral</comment>
+    <source>Impure Spire Mineral</source>
   </data>
   <data name="UnknownRefinedMineral">
     <value>Semi-Refined Spire Mineral</value>
     <comment>Commodity UnknownRefinedMineral</comment>
+    <source>Semi-Refined Spire Mineral</source>
   </data>
   <data name="UnknownResin">
     <value>Thargoid Resin</value>
     <comment>Commodity UnknownResin</comment>
+    <source>Thargoid Resin</source>
   </data>
   <data name="UnknownSack">
     <value>Protective Membrane Scrap</value>
     <comment>Commodity UnknownSack</comment>
+    <source>Protective Membrane Scrap</source>
   </data>
   <data name="UnknownTechnologySamples">
     <value>Thargoid Technology Samples</value>
     <comment>Commodity UnknownTechnologySamples</comment>
+    <source>Thargoid Technology Samples</source>
   </data>
   <data name="UnmarkedWeapons">
     <value>Unmarked Military supplies</value>
     <comment>Commodity UnmarkedWeapons</comment>
+    <source>Unmarked Military supplies</source>
   </data>
   <data name="UnocuppiedEscapePod">
     <value>Unoccupied Escape Pod</value>
     <comment>Commodity UnocuppiedEscapePod</comment>
+    <source>Unoccupied Escape Pod</source>
   </data>
   <data name="UnstableDataCore">
     <value>Unstable Data Core</value>
     <comment>Commodity UnstableDataCore</comment>
+    <source>Unstable Data Core</source>
   </data>
   <data name="Uraninite">
     <value>Uraninite</value>
     <comment>Commodity Uraninite</comment>
+    <source>Uraninite</source>
   </data>
   <data name="Uranium">
     <value>Uranium</value>
     <comment>Commodity Uranium</comment>
+    <source>Uranium</source>
   </data>
   <data name="USSCargoAncientArtefact">
     <value>Ancient Artifact</value>
     <comment>Commodity USSCargoAncientArtefact</comment>
+    <source>Ancient Artifact</source>
   </data>
   <data name="USSCargoBlackBox">
     <value>Black Box</value>
     <comment>Commodity USSCargoBlackBox</comment>
+    <source>Black Box</source>
   </data>
   <data name="USSCargoExperimentalChemicals">
     <value>Experimental Chemicals</value>
     <comment>Commodity USSCargoExperimentalChemicals</comment>
+    <source>Experimental Chemicals</source>
   </data>
   <data name="USSCargoMilitaryPlans">
     <value>Military Plans</value>
     <comment>Commodity USSCargoMilitaryPlans</comment>
+    <source>Military Plans</source>
   </data>
   <data name="USSCargoPrototypeTech">
     <value>Prototype Tech</value>
     <comment>Commodity USSCargoPrototypeTech</comment>
+    <source>Prototype Tech</source>
   </data>
   <data name="USSCargoRareArtwork">
     <value>Rare Artwork</value>
     <comment>Commodity USSCargoRareArtwork</comment>
+    <source>Rare Artwork</source>
   </data>
   <data name="USSCargoRebelTransmissions">
     <value>Rebel Transmissions</value>
     <comment>Commodity USSCargoRebelTransmissions</comment>
+    <source>Rebel Transmissions</source>
   </data>
   <data name="USSCargoTechnicalBlueprints">
     <value>Technical Blueprints</value>
     <comment>Commodity USSCargoTechnicalBlueprints</comment>
+    <source>Technical Blueprints</source>
   </data>
   <data name="USSCargoTradeData">
     <value>Trade Data</value>
     <comment>Commodity USSCargoTradeData</comment>
+    <source>Trade Data</source>
   </data>
   <data name="UszaianTreeGrub">
     <value>Uszaian Tree Grub</value>
     <comment>Commodity UszaianTreeGrub</comment>
+    <source>Uszaian Tree Grub</source>
   </data>
   <data name="UtgaroarMillenialEggs">
     <value>Utgaroar Millennial Eggs</value>
     <comment>Commodity UtgaroarMillenialEggs</comment>
+    <source>Utgaroar Millennial Eggs</source>
   </data>
   <data name="UtopianDissident">
     <value>Utopian Dissident</value>
     <comment>Commodity UtopianDissident</comment>
+    <source>Utopian Dissident</source>
   </data>
   <data name="UtopianFieldSupplies">
     <value>Utopian Supplies</value>
     <comment>Commodity UtopianFieldSupplies</comment>
+    <source>Utopian Supplies</source>
   </data>
   <data name="UtopianPublicity">
     <value>Utopian Publicity</value>
     <comment>Commodity UtopianPublicity</comment>
+    <source>Utopian Publicity</source>
   </data>
   <data name="UzumokuLow_GWings">
     <value>Uzumoku Low-G Wings</value>
     <comment>(Deprecated) Commodity UzumokuLow_GWings</comment>
+    <source>Uzumoku Low-G Wings</source>
   </data>
   <data name="UzumokuLowGWings">
     <value>Uzumoku Low-G Wings</value>
     <comment>Commodity UzumokuLowGWings</comment>
+    <source>Uzumoku Low-G Wings</source>
   </data>
   <data name="VanayequiRhinoFur">
     <value>Vanayequi Ceratomorpha Fur</value>
     <comment>Commodity VanayequiRhinoFur</comment>
+    <source>Vanayequi Ceratomorpha Fur</source>
   </data>
   <data name="VegaSlimweed">
     <value>Vega Slimweed</value>
     <comment>Commodity VegaSlimweed</comment>
+    <source>Vega Slimweed</source>
   </data>
   <data name="VHerculisBodyRub">
     <value>V Herculis Body Rub</value>
     <comment>Commodity VHerculisBodyRub</comment>
+    <source>V Herculis Body Rub</source>
   </data>
   <data name="VidavantianLace">
     <value>Vidavantian Lace</value>
     <comment>Commodity VidavantianLace</comment>
+    <source>Vidavantian Lace</source>
   </data>
   <data name="VolkhabBeeDrones">
     <value>Volkhab Bee Drones</value>
     <comment>Commodity VolkhabBeeDrones</comment>
+    <source>Volkhab Bee Drones</source>
   </data>
   <data name="Water">
     <value>Water</value>
     <comment>Commodity Water</comment>
+    <source>Water</source>
   </data>
   <data name="WaterPurifiers">
     <value>Water Purifiers</value>
     <comment>Commodity WaterPurifiers</comment>
+    <source>Water Purifiers</source>
   </data>
   <data name="WatersOfShintara">
     <value>Waters Of Shintara</value>
     <comment>Commodity WatersOfShintara</comment>
+    <source>Waters Of Shintara</source>
   </data>
   <data name="WheemeteWheatCakes">
     <value>Wheemete Wheat Cakes</value>
     <comment>Commodity WheemeteWheatCakes</comment>
+    <source>Wheemete Wheat Cakes</source>
   </data>
   <data name="Wine">
     <value>Wine</value>
     <comment>Commodity Wine</comment>
+    <source>Wine</source>
   </data>
   <data name="WitchhaulKobeBeef">
     <value>Witchhaul Kobe Beef</value>
     <comment>Commodity WitchhaulKobeBeef</comment>
+    <source>Witchhaul Kobe Beef</source>
   </data>
   <data name="Wolf1301Fesh">
     <value>Wolf Fesh</value>
     <comment>Commodity Wolf1301Fesh</comment>
+    <source>Wolf Fesh</source>
   </data>
   <data name="WolfFesh">
     <value>Wolf Fesh</value>
     <comment>(Deprecated) Commodity WolfFesh</comment>
+    <source>Wolf Fesh</source>
   </data>
   <data name="WreckageComponents">
     <value>Salvageable Wreckage</value>
     <comment>Commodity WreckageComponents</comment>
+    <source>Salvageable Wreckage</source>
   </data>
   <data name="WuthieloKuFroth">
     <value>Wuthielo Ku Froth</value>
     <comment>Commodity WuthieloKuFroth</comment>
+    <source>Wuthielo Ku Froth</source>
   </data>
   <data name="xihecompanions">
     <value>Xihe Biomorphic Companions</value>
     <comment>Commodity xihecompanions</comment>
+    <source>Xihe Biomorphic Companions</source>
   </data>
   <data name="YasoKondiLeaf">
     <value>Yaso Kondi Leaf</value>
     <comment>Commodity YasoKondiLeaf</comment>
+    <source>Yaso Kondi Leaf</source>
   </data>
   <data name="ZeesszeAntGlue">
     <value>Zeessze Ant Grub Glue</value>
     <comment>Commodity ZeesszeAntGlue</comment>
+    <source>Zeessze Ant Grub Glue</source>
   </data>
 </root>

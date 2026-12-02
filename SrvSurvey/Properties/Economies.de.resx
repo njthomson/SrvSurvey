@@ -45,69 +45,86 @@
   <data name="Agri">
     <value>Landwirtschaft</value>
     <comment>Economy type Agri</comment>
+    <source>Agriculture</source>
   </data>
   <data name="Carrier">
     <value>Privateigentum</value>
     <comment>Economy Type Carrier</comment>
+    <source>Private Enterprise</source>
   </data>
   <data name="Colony">
     <value>Kolonie</value>
     <comment>Economy type Colony</comment>
+    <source>Colony</source>
   </data>
   <data name="Damaged">
     <value>Beschädigt</value>
     <comment>Economy type Damaged</comment>
+    <source>Damaged</source>
   </data>
   <data name="Engineer">
     <value>Werkstatt</value>
     <comment>Economy type Engineer</comment>
+    <source>Engineering</source>
   </data>
   <data name="Extraction">
     <value>Förderung</value>
     <comment>Economy type Extraction</comment>
+    <source>Extraction</source>
   </data>
   <data name="HighTech">
     <value>Hightech</value>
     <comment>Economy type HighTech</comment>
+    <source>High Tech</source>
   </data>
   <data name="Industrial">
     <value>Industrie</value>
     <comment>Economy type Industrial</comment>
+    <source>Industrial</source>
   </data>
   <data name="Military">
     <value>Militär</value>
     <comment>Economy type Military</comment>
+    <source>Military</source>
   </data>
   <data name="None">
     <value>Keine</value>
     <comment>Economy type None</comment>
+    <source>None</source>
   </data>
   <data name="Prison">
     <value>Gefängnis</value>
     <comment>Economy type Prison</comment>
+    <source>Prison</source>
   </data>
   <data name="Refinery">
     <value>Raffinerie</value>
     <comment>Economy type Refinery</comment>
+    <source>Refinery</source>
   </data>
   <data name="Repair">
     <value>Reparaturen</value>
     <comment>Economy type Repair</comment>
+    <source>Repair</source>
   </data>
   <data name="Rescue">
     <value>Rettung</value>
     <comment>Economy type Rescue</comment>
+    <source>Rescue</source>
   </data>
   <data name="Service">
     <value>Dienstleistung</value>
     <comment>Economy type Service</comment>
+    <source>Service</source>
   </data>
   <data name="Terraforming">
     <value>Terraformierung</value>
     <comment>Economy type Terraforming</comment>
+    <source>Terraforming</source>
   </data>
   <data name="Tourism">
     <value>Tourismus</value>
     <comment>Economy type Tourism</comment>
+    <source>Tourism</source>
   </data>
 </root>

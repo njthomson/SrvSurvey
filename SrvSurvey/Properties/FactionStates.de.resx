@@ -64,133 +64,166 @@
   <data name="Blight">
     <value>Seuche</value>
     <comment>Faction state Blight</comment>
+    <source>Blight</source>
   </data>
   <data name="Boom">
     <value>Aufschwung</value>
     <comment>Faction state Boom</comment>
+    <source>Boom</source>
   </data>
   <data name="Bust">
     <value>Pleite</value>
     <comment>Faction state Bust</comment>
+    <source>Bust</source>
   </data>
   <data name="CivilLiberty">
     <value>Bürgerliche Freiheit</value>
     <comment>Faction state CivilLiberty</comment>
+    <source>Civil Liberty</source>
   </data>
   <data name="CivilUnrest">
     <value>Unruhen</value>
     <comment>Faction state CivilUnrest</comment>
+    <source>Civil Unrest</source>
   </data>
   <data name="CivilWar">
     <value>Bürgerkrieg</value>
     <comment>Faction state CivilWar</comment>
+    <source>Civil War</source>
   </data>
   <data name="ColdWar">
     <value>Kalter Krieg</value>
     <comment>Faction state ColdWar</comment>
+    <source>Cold War</source>
   </data>
   <data name="Colonisation">
     <value>Kolonisation</value>
     <comment>Faction state Colonisation</comment>
+    <source>Colonisation</source>
   </data>
   <data name="Drought">
     <value>Dürre</value>
     <comment>Faction state Drought, but translated as Blight</comment>
+    <source>Drought</source>
   </data>
   <data name="Election">
     <value>Wahlen</value>
     <comment>Faction state Election</comment>
+    <source>Election</source>
   </data>
   <data name="Expansion">
     <value>Expansion</value>
     <comment>Faction state Expansion</comment>
+    <source>Expansion</source>
   </data>
   <data name="Famine">
     <value>Hungersnot</value>
     <comment>Faction state Famine</comment>
+    <source>Famine</source>
   </data>
   <data name="HistoricEvent">
     <value>Historisches Ereignis</value>
     <comment>Faction state HistoricEvent</comment>
+    <source>Historic Event</source>
   </data>
   <data name="Incursion">
     <value>Eindringen</value>
     <comment>Faction state Incursion</comment>
+    <source>Incursion</source>
   </data>
   <data name="InfrastructureFailure">
     <value>Ausfall der Infrastruktur</value>
     <comment>Faction state InfrastructureFailure</comment>
+    <source>Infrastructure Failure</source>
   </data>
   <data name="Investment">
     <value>Investition</value>
     <comment>Faction state Investment</comment>
+    <source>Investment</source>
   </data>
   <data name="Lockdown">
     <value>Abriegelung</value>
     <comment>Faction state Lockdown</comment>
+    <source>Lockdown</source>
   </data>
   <data name="NaturalDisaster">
     <value>Naturkatastrophe</value>
     <comment>Faction state NaturalDisaster</comment>
+    <source>Natural Disaster</source>
   </data>
   <data name="None">
     <value>Keiner</value>
     <comment>Faction state None</comment>
+    <source>None</source>
   </data>
   <data name="Outbreak">
     <value>Ausbruch</value>
     <comment>Faction state Outbreak</comment>
+    <source>Outbreak</source>
   </data>
   <data name="PirateAttack">
     <value>Piratenangriff</value>
     <comment>Faction state PirateAttack</comment>
+    <source>Pirate Attack</source>
   </data>
   <data name="PublicHoliday">
     <value>Feiertag</value>
     <comment>Faction state PublicHoliday</comment>
+    <source>Public Holiday</source>
   </data>
   <data name="Retreat">
     <value>Rückzug</value>
     <comment>Faction state Retreat</comment>
+    <source>Retreat</source>
   </data>
   <data name="Revolution">
     <value>Revolution</value>
     <comment>Faction state Revolution</comment>
+    <source>Revolution</source>
   </data>
   <data name="TechnologicalLeap">
     <value>Technologiesprung</value>
     <comment>Faction state TechnologicalLeap</comment>
+    <source>Technological Leap</source>
   </data>
   <data name="Terrorism">
     <value>Terroranschlag</value>
     <comment>Faction state Terrorism</comment>
+    <source>Terrorism</source>
   </data>
   <data name="Thargoid_Controlled">
     <value>Thargoiden kontrolliert</value>
     <comment>Faction state Thargoid_Controlled</comment>
+    <source>Thargoid Controlled</source>
   </data>
   <data name="Thargoid_Harvest">
     <value>Thargoideninvasion</value>
     <comment>Faction state Thargoid_Harvest</comment>
+    <source>Thargoid Invasion</source>
   </data>
   <data name="Thargoid_Probing">
     <value>Thargoiden-Alarm</value>
     <comment>Faction state Thargoid_Probing</comment>
+    <source>Thargoid Alert</source>
   </data>
   <data name="Thargoid_Recovery">
     <value>Nach Thargoid-Wiederherstellung</value>
     <comment>Faction state Thargoid_Recovery</comment>
+    <source>Post-Thargoid Recovery</source>
   </data>
   <data name="Thargoid_Stronghold">
     <value>Thargoid-Maelstrom</value>
     <comment>Faction state Thargoid_Stronghold</comment>
+    <source>Thargoid Maelstrom</source>
   </data>
   <data name="TradeWar">
     <value>Handelskrieg</value>
     <comment>Faction state TradeWar</comment>
+    <source>Trade War</source>
   </data>
   <data name="War">
     <value>Krieg</value>
     <comment>Faction state War</comment>
+    <source>War</source>
   </data>
 </root>

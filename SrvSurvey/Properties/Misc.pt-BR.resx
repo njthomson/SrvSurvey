@@ -68,53 +68,63 @@
     <!--Machine translated-->
     <value>&amp;Cancelar</value>
     <comment>Button text for cancelling some window operation, eg: FormBoxelSearch</comment>
+    <source>&amp;Cancel</source>
   </data>
   <data name="Close">
     <!--Machine translated-->
     <value>&amp;Fechar</value>
     <comment>Button text for closing some window, eg: FormBoxelSearch</comment>
+    <source>&amp;Close</source>
   </data>
   <data name="FirewallBlocked">
     <!--Machine translated-->
     <value>Parece que as chamadas de rede para SrvSurvey estão sendo bloqueadas por um firewall. Isso é mais provável ao executar o SrvSurvey de dentro da pasta Downloads. Adicionar o local do SrvSurvey à parede de arquivos resolverá esse problema.\r\n\r\n{0}\r\n\r\nGostaria de copiar esse local para a área de transferência?</value>
     <comment>An error message shown when firewalls are causing problems
 {0} string, the folder path to SrvSurvey.exe</comment>
+    <source>It appears network calls for SrvSurvey are being blocked by a firewall. This is more likely when running SrvSurvey from within the Downloads folder. Adding the location of SrvSurvey to your firewall will solve this problem.\r\n\r\n{0}\r\n\r\nWould you like to copy that location to the clipboard?</source>
   </data>
   <data name="FormBoxelSearch_Activate">
     <!--Machine translated-->
     <value>Ativar</value>
     <comment>Used on a button in FormBoxelSearch</comment>
+    <source>Activate</source>
   </data>
   <data name="FormBoxelSearch_Disable">
     <!--Machine translated-->
     <value>Desabilitar</value>
     <comment>Used on a button in FormBoxelSearch</comment>
+    <source>Disable</source>
   </data>
   <data name="FormBoxelSearch_HideList">
     <!--Machine translated-->
     <value>⏶ Ocultar lista</value>
     <comment>Used on a button in FormBoxelSearch</comment>
+    <source>⏶ Hide list</source>
   </data>
   <data name="FormBoxelSearch_NotViableMessage">
     <!--Machine translated-->
     <value>Este não é um nome de sistema gerado pelo boxel.</value>
     <comment>Shown in FormBoxelSearch when attempting to boxel search a non generated system name</comment>
+    <source>This is not a boxel generated system name.</source>
   </data>
   <data name="FormBoxelSearch_SearchNotActive">
     <!--Machine translated-->
     <value>A pesquisa do Boxel não está ativa.</value>
     <comment>Shown in FormBoxelSearch status var when the feature is not active</comment>
+    <source>Boxel search is not active.</source>
   </data>
   <data name="FormBoxelSearch_ShowList">
     <!--Machine translated-->
     <value>⏷ Mostrar lista</value>
     <comment>Used on a button in FormBoxelSearch</comment>
+    <source>⏷ Show list</source>
   </data>
   <data name="FormBoxelSearch_SpanshUpdated">
     <!--Machine translated-->
     <value>Espanhol atualizado: {0}</value>
     <comment>Shown in FormBoxelSearch as notes for a system.
 {0} DateTime, a short formatted date</comment>
+    <source>Spansh updated: {0}</source>
   </data>
   <data name="FormBoxelSearch_SpanshUpdatedBodies">
     <!--Machine translated-->
@@ -122,17 +132,20 @@
     <comment>Shown in FormBoxelSearch as notes for a system.
 {0} DateTime, a short formatted date
 {1} int, a count of bodies in that system</comment>
+    <source>Spansh updated: {0}, bodies: {1}</source>
   </data>
   <data name="FormBoxelSearch_UndiscoveredSystem">
     <!--Machine translated-->
     <value>Sistema não descoberto</value>
     <comment>Shown in FormBoxelSearch as notes for a system that has not been discovered</comment>
+    <source>Undiscovered system</source>
   </data>
   <data name="FormBoxelSearch_Visited">
     <!--Machine translated-->
     <value>Visitado: {0}</value>
     <comment>Shown in FormBoxelSearch as notes for a system that was just visited
 {0} DateTime, the date and time the system was visited, usually now</comment>
+    <source>Visited: {0}</source>
   </data>
   <data name="FormBoxelSearch_VisitedCounts">
     <!--Machine translated-->
@@ -142,90 +155,110 @@
 {1} int, total count of systems to be visited
 {2} int, count of boxels searched
 {3} int, total count of boxels to be searched</comment>
+    <source>Completed {2} of {3} boxels, {0} of {1} systems in current boxel</source>
   </data>
   <data name="NetSysData_Bodies">
     <!--Machine translated-->
     <value>Corpos</value>
+    <source>Bodies</source>
   </data>
   <data name="NetSysData_DiscoveredAll">
     <!--Machine translated-->
     <value>Descobertos, {0} corpos</value>
     <comment>{0} int, count of bodies</comment>
+    <source>Discovered, {0} bodies</source>
   </data>
   <data name="NetSysData_DiscoveredPartial">
     <!--Machine translated-->
     <value>Descoberto ({0} de {1})</value>
     <comment>{0} int, count of bodies, {1} int, total count of bodies</comment>
+    <source>Discovered ({0} of {1})</source>
   </data>
   <data name="NetSysData_Encoded">
     <!--Machine translated-->
     <value>(Codificado)</value>
     <comment>An Encoded Material Trader</comment>
+    <source>(Encoded)</source>
   </data>
   <data name="NetSysData_Engineer">
     <!--Machine translated-->
     <value>(Engenheiro)</value>
     <comment>Suffix after an Engineer's name</comment>
+    <source>(Engineer)</source>
   </data>
   <data name="NetSysData_FC">
     <!--Machine translated-->
     <value>FC</value>
+    <source>FC</source>
   </data>
   <data name="NetSysData_Genus">
     <!--Machine translated-->
     <value>Gênero</value>
+    <source>Genus</source>
   </data>
   <data name="NetSysData_GuardianBroker">
     <!--Machine translated-->
     <value>(Guardião)</value>
     <comment>A Guardian Tech Broker</comment>
+    <source>(Guardian)</source>
   </data>
   <data name="NetSysData_HumanBroker">
     <!--Machine translated-->
     <value>(Humano)</value>
     <comment>A Human Tech Broker</comment>
+    <source>(Human)</source>
   </data>
   <data name="NetSysData_Manufactured">
     <!--Machine translated-->
     <value>(Fabricado)</value>
     <comment>A Manufactured Material Trader</comment>
+    <source>(Manufactured)</source>
   </data>
   <data name="NetSysData_MaterialTrader">
     <!--Machine translated-->
     <value>Comerciante de materiais</value>
+    <source>Material Trader</source>
   </data>
   <data name="NetSysData_Outposts">
     <!--Machine translated-->
     <value>Postos avançados</value>
+    <source>Outposts</source>
   </data>
   <data name="NetSysData_Raw">
     <!--Machine translated-->
     <value>(Cru)</value>
     <comment>A Raw Material Trader</comment>
+    <source>(Raw)</source>
   </data>
   <data name="NetSysData_Settlements">
     <!--Machine translated-->
     <value>Assentamentos</value>
+    <source>Settlements</source>
   </data>
   <data name="NetSysData_StarPorts">
     <!--Machine translated-->
     <value>Portas em estrela</value>
+    <source>Star ports</source>
   </data>
   <data name="NetSysData_TechBroker">
     <!--Machine translated-->
     <value>Corretor de tecnologia</value>
+    <source>Tech Broker</source>
   </data>
   <data name="NetSysData_UndiscoveredSystem">
     <!--Machine translated-->
     <value>Sistema não descoberto</value>
+    <source>Undiscovered system</source>
   </data>
   <data name="NetSysData_UnscannedSystem">
     <!--Machine translated-->
     <value>Sistema não verificado</value>
+    <source>Unscanned system</source>
   </data>
   <data name="NetSysData_Wars">
     <!--Machine translated-->
     <value>Guerras</value>
+    <source>Wars</source>
   </data>
   <data name="Settings_CreateFolderNotFound">
     <!--Machine translated-->
@@ -234,10 +267,15 @@
 
 Você gostaria de criá-lo?</value>
     <comment>Used in a message box when attempting to open a folder that does not exist.</comment>
+    <source>Cannot find folder:
+{0}
+
+Would you like to create it?</source>
   </data>
   <data name="UnexpectedWentWrong">
     <!--Machine translated-->
     <value>Algo inesperado deu errado, compartilhe os logs.\r\nRecomenda-se reiniciar o SrvSurvey.</value>
     <comment>An error message shown when something unexpected went wrong</comment>
+    <source>Something unexpected went wrong, please share the logs.\r\nIt is recommended to restart SrvSurvey.</source>
   </data>
 </root>
