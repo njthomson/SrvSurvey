@@ -145,8 +145,7 @@ static class Util
 
         try
         {
-            var info = new ProcessStartInfo(link);
-            info.UseShellExecute = true;
+            var info = new ProcessStartInfo(link) { UseShellExecute = true, };
             Process.Start(info);
         }
         catch
@@ -155,7 +154,7 @@ static class Util
             if (Program.isLinux)
                 Process.Start(new ProcessStartInfo("xdg-open", link) { CreateNoWindow = true });
             else
-                Process.Start(new ProcessStartInfo("cmd", $"/c start \"\" {link}") { CreateNoWindow = true });
+                Process.Start(new ProcessStartInfo("cmd", $"/c start \"\" \"{link}\"") { CreateNoWindow = true });
         }
     }
 

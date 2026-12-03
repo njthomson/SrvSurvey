@@ -622,7 +622,8 @@ namespace SrvSurvey
 
         private void linkJournalFolder_LinkClicked(object sender, LinkLabelLinkClickedEventArgs e)
         {
-            Util.openLink(linkJournalFolder.Text);
+            if (Directory.Exists(linkJournalFolder.Text))
+                Util.openLink(linkJournalFolder.Text);
         }
 
         private void btnClearTrackers_Click(object sender, EventArgs e)
