@@ -11,7 +11,7 @@ public sealed class EddnSessionPublisherTests
     private static CancellationToken ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public void GameOwnsOnlyTheApplicationLifetimeEddnService()
+    public void MainOwnsTheApplicationLifetimeEddnService()
     {
         var staticEddnFields = typeof(Game)
             .GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
@@ -23,9 +23,9 @@ public sealed class EddnSessionPublisherTests
             .GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
             .Where(field => field.FieldType == typeof(EDDN));
 
-        Assert.Single(staticEddnFields);
+        Assert.Empty(staticEddnFields);
         Assert.Empty(instanceEddnFields);
-        Assert.Empty(mainEddnFields);
+        Assert.Single(mainEddnFields);
     }
 
     [Fact]
