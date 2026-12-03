@@ -38,32 +38,62 @@ public sealed class LoadGameExpansionFlagsTests
     }
 
     [Fact]
-    public void JournalFileParseEntryPreservesRawJsonWhenTypedHydrationOverflows()
+    public void JournalFilePreservesRawJsonWhenTypedHydrationOverflows()
     {
-        Exception? recordedError = null;
-        var (entry, raw) = JournalFile.parseEntry(
-            () => JObject.Parse(
-                """
-                {"timestamp":"2026-07-28T12:00:00Z","event":"Docked","StarSystem":"Test A","SystemAddress":123,"StationName":"No Market Port","MarketID":18446744073709551615}
-                """),
-            ex => recordedError = ex);
+        var tempPath = Path.Combine(
+            Path.GetTempPath(),
+            $"SrvSurvey-JournalTest-{Guid.NewGuid():N}.log");
+        try
+        {
+            File.WriteAllLines(
+                tempPath,
+                [
+                    """{"timestamp":"2026-07-28T12:00:00Z","event":"Docked","StarSystem":"Test A","SystemAddress":123,"StationName":"No Market Port","MarketID":18446744073709551615}""",
+                    "{not valid json",
+                ]);
 
-        Assert.Null(entry);
-        Assert.NotNull(recordedError);
-        Assert.NotNull(raw);
-        Assert.Equal("Docked", raw!.Value<string>("event"));
+            var logStart = Game.logs.Count;
+            using var journal = new RecordingJournalFile(tempPath);
 
-        var context = new EddnMessageContext(
-            new EddnLocationContext("Test A", 123, [1.5, -2, 3]),
-            horizons: true,
-            odyssey: true);
-        Assert.True(EddnMessageSanitizer.tryBuildJournal(raw, context, out var prepared, out var reason), reason);
-        Assert.Contains("18446744073709551615", prepared!.message.ToString(Formatting.None));
+            Assert.Equal(2, journal.recorded.Count);
 
-        var (badEntry, badRaw) = JournalFile.parseEntry(
-            () => throw new JsonReaderException("malformed"),
-            _ => { });
-        Assert.Null(badEntry);
-        Assert.Null(badRaw);
+            var (entry, raw) = journal.recorded[0];
+            Assert.Null(entry);
+            Assert.NotNull(raw);
+            Assert.Equal("Docked", raw!.Value<string>("event"));
+
+            var context = new EddnMessageContext(
+                new EddnLocationContext("Test A", 123, [1.5, -2, 3]),
+                horizons: true,
+                odyssey: true);
+            Assert.True(EddnMessageSanitizer.tryBuildJournal(raw, context, out var prepared, out var reason), reason);
+            Assert.Contains("18446744073709551615", prepared!.message.ToString(Formatting.None));
+
+            var (badEntry, badRaw) = journal.recorded[1];
+            Assert.Null(badEntry);
+            Assert.Null(badRaw);
+            Assert.Contains(
+                Game.logs.Skip(logStart),
+                line => line.Contains("parseNextEntry error:", StringComparison.Ordinal));
+        }
+        finally
+        {
+            if (File.Exists(tempPath)) File.Delete(tempPath);
+        }
+    }
+
+    private sealed class RecordingJournalFile : JournalFile
+    {
+        internal List<(JournalEntry? entry, JObject? raw)> recorded = [];
+
+        internal RecordingJournalFile(string filepath) : base(filepath) { }
+
+        protected override (JournalEntry?, JObject?) readEntry()
+        {
+            var result = base.readEntry();
+            recorded ??= [];
+            recorded.Add(result);
+            return result;
+        }
     }
 }

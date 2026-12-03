@@ -37,12 +37,14 @@ namespace SrvSurvey
         public static Main form;
         public static bool isClosing;
         public KeyboardHook hook;
+        internal readonly EDDN eddn;
 
         public Main()
         {
             Game.log("Starting main form...");
             form = this;
             InitializeComponent();
+            this.eddn = new EDDN();
             btnSearch.Font = GameColors.Fonts.segoeEmoji_16_ns;
             btnGuardian.Font = GameColors.Fonts.segoeEmoji_16_ns;
             btnTravel.Font = GameColors.Fonts.segoeEmoji_16_ns;
@@ -317,7 +319,10 @@ namespace SrvSurvey
                 try
                 {
                     lastProcCheck = DateTime.Now;
-                    Elite.refreshManyGameProcs();
+                    if (Game.settings.eddnUploadEnabled)
+                        this.eddn.refreshRuntimeSafety();
+                    else
+                        Elite.refreshManyGameProcs();
 
                     // handle single/multiple processes
                     btnNextWindow.Visible = Elite.hadManyGameProcs;
@@ -326,16 +331,9 @@ namespace SrvSurvey
                         if (this.multiFloatie == null && Elite.hadManyGameProcs) FormMultiFloatie.create();
                         if (this.multiFloatie != null && !Elite.hadManyGameProcs && !multiFloatie.IsDisposed) multiFloatie.Close();
                     }
-
-                    if (Game.settings.eddnUploadEnabled)
-                        Game.eddn.refreshRuntimeSafety(Elite.hadManyGameProcs);
                 }
                 catch (Exception ex)
                 {
-                    // EDDN must fail closed when shared file attribution cannot
-                    // be established. Other game/process handling remains live.
-                    if (Game.settings.eddnUploadEnabled)
-                        Game.eddn.onProcessCheckFailed(ex);
                     // report but ignore any errors here
                     Game.log($"timer1_Tick: GetProcessesByName failed:\r\n\t{ex.Message}\r\n{ex.StackTrace}");
                 }

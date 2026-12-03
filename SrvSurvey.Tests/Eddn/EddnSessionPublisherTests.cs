@@ -253,6 +253,7 @@ public sealed class EddnSessionPublisherTests
         var sink = new RecordingSink();
         using (var first = createSession(sink, "Commander A", location("System A", 123)))
         {
+            first.onJournalEntry(JObject.Parse("""{"timestamp":"2026-08-22T11:59:00Z","event":"LoadGame","Commander":"commander a","Horizons":true,"Odyssey":true}"""));
             first.onJournalEntry(jump("System A", 123));
         }
 
@@ -261,8 +262,12 @@ public sealed class EddnSessionPublisherTests
             second.onJournalEntry(jump("System B", 456));
         }
 
-        Assert.Equal(["Commander A", "Commander B"],
+        Assert.Equal(
+            [EddnTransport.createUploaderId("Commander A"), EddnTransport.createUploaderId("Commander B")],
             sink.messages.Select(item => item.header.uploaderID));
+        Assert.DoesNotContain(
+            sink.messages,
+            item => item.header.uploaderID.Contains("Commander", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

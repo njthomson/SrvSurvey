@@ -97,17 +97,7 @@ namespace SrvSurvey.net
             }
         }
 
-        internal void refreshRuntimeSafety(bool hasMultipleEliteProcesses)
-        {
-            lock (sync)
-            {
-                if (disposed || !sharingEnabled) return;
-            }
-
-            refreshGameProcessSafety(hasMultipleEliteProcesses);
-        }
-
-        internal void onProcessCheckFailed(Exception? ex = null)
+        private void onProcessCheckFailed(Exception? ex = null)
         {
             bool shouldLog;
             lock (sync)
@@ -117,11 +107,12 @@ namespace SrvSurvey.net
                 processDetectionWarningReported = true;
             }
 
-            var changed = setSuspended(
-                true,
-                "EDDN sharing is paused because running Elite instances could not be checked; pending uploads were preserved.");
+            var message = ex != null
+                ? $"EDDN sharing is paused because running Elite instances could not be checked ({ex.Message}); pending uploads were preserved."
+                : "EDDN sharing is paused because running Elite instances could not be checked; pending uploads were preserved.";
+            var changed = setSuspended(true, message);
             if (shouldLog && !changed && ex != null)
-                writeLog($"EDDN sharing is paused because running Elite instances could not be checked: {ex.Message}");
+                writeLog(message);
         }
 
         internal bool setSuspended(bool suspended, string? pauseMessage = null)

@@ -3,6 +3,7 @@ using Newtonsoft.Json.Linq;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace SrvSurvey.net
@@ -94,6 +95,13 @@ namespace SrvSurvey.net
                 header = header.clone(),
                 message = new JObject(message),
             };
+        }
+
+        internal static string createUploaderId(string commander)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(commander);
+            var normalized = commander.Trim().ToLowerInvariant();
+            return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
         }
 
         internal static bool isLiveSchemaReference(string? schemaRef)

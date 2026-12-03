@@ -142,6 +142,7 @@ public sealed class EddnServiceTests
             log: _ => { },
             automaticProcessing: false);
         var logs = new List<string>();
+        var multipleClients = false;
         var failCheck = false;
 
         using var eddn = new EDDN(
@@ -150,7 +151,7 @@ public sealed class EddnServiceTests
             initialEnabled: true,
             hasMultipleEliteProcesses: () => failCheck
                 ? throw new InvalidOperationException("process lookup failed")
-                : false,
+                : multipleClients,
             log: logs.Add);
         await eddn.flushWritesAsync();
 
@@ -160,12 +161,14 @@ public sealed class EddnServiceTests
         await eddn.flushWritesAsync();
         Assert.Equal(1, eddn.pendingCount);
 
-        eddn.refreshRuntimeSafety(hasMultipleEliteProcesses: true);
+        multipleClients = true;
+        eddn.refreshRuntimeSafety();
         await eddn.flushWritesAsync();
         Assert.False(sink.tryBeginIngestion(out _));
         Assert.Equal(1, eddn.pendingCount);
 
-        eddn.refreshRuntimeSafety(hasMultipleEliteProcesses: false);
+        multipleClients = false;
+        eddn.refreshRuntimeSafety();
         await eddn.flushWritesAsync();
         Assert.True(sink.tryBeginIngestion(out _));
 

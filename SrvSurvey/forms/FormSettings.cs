@@ -427,30 +427,13 @@ namespace SrvSurvey
                 theme.saveUpdates();
             }
 
-            var previousEddnEnabled = Game.settings.eddnUploadEnabled;
-            var eddnChanged = this.eddnUploadEnabled != previousEddnEnabled;
+            var eddnChanged = this.eddnUploadEnabled != Game.settings.eddnUploadEnabled;
             Game.settings.eddnUploadEnabled = this.eddnUploadEnabled;
 
-            if (eddnChanged)
-            {
-                try
-                {
-                    Game.settings.SaveStrict();
-                }
-                catch (Exception ex)
-                {
-                    Game.settings.eddnUploadEnabled = previousEddnEnabled;
-                    Game.log($"Failed to save EDDN sharing setting: {ex}");
-                    FormErrorSubmit.Show(ex);
-                    return;
-                }
+            Game.settings.Save();
 
-                Game.eddn.setEnabled(this.eddnUploadEnabled);
-            }
-            else
-            {
-                Game.settings.Save();
-            }
+            if (eddnChanged)
+                Main.form.eddn.setEnabled(this.eddnUploadEnabled);
 
             this.DialogResult = DialogResult.OK;
 
@@ -989,7 +972,7 @@ namespace SrvSurvey
             using var child = new FormEddnIntegration(
                 this.eddnUploadEnabled,
                 Game.settings.eddnUploadEnabled,
-                Game.eddn.pendingCount);
+                Main.form.eddn.pendingCount);
             if (child.ShowDialog(this) == DialogResult.OK)
                 this.eddnUploadEnabled = child.eddnUploadEnabled;
         }

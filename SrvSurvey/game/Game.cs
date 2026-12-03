@@ -40,17 +40,6 @@ namespace SrvSurvey.game
             rcc = new RavenColonial.RavenColonial();
         }
 
-        internal static void initializeEddn()
-        {
-            eddnService ??= new EDDN();
-        }
-
-        internal static void disposeEddn()
-        {
-            eddnService?.Dispose();
-            eddnService = null;
-        }
-
         #region logging
 
         private static string prepLogFile()
@@ -122,9 +111,6 @@ namespace SrvSurvey.game
         public static EDSM edsm { get; private set; }
         public static Git git { get; private set; }
         public static RavenColonial.RavenColonial rcc { get; private set; }
-        private static EDDN? eddnService;
-        public static EDDN eddn => eddnService
-            ?? throw new InvalidOperationException("EDDN was accessed before application services were initialized.");
         private EddnSessionPublisher? eddnSession;
         internal Inara? inara;
 
@@ -818,7 +804,7 @@ namespace SrvSurvey.game
             this.eddnSession?.Dispose();
             this.eddnSession = null;
 
-            if (eddnHeader != null)
+            if (eddnHeader != null && Main.form?.eddn != null)
             {
                 var initialBodyType = this.systemBody?.type is SystemBodyType.Giant
                     or SystemBodyType.SolidBody
@@ -826,7 +812,7 @@ namespace SrvSurvey.game
                     ? "Planet"
                     : null;
                 this.eddnSession = new EddnSessionPublisher(
-                    Game.eddn,
+                    Main.form.eddn,
                     eddnHeader,
                     Game.settings.watchedJournalFolder,
                     this.systemData is { address: > 0 }

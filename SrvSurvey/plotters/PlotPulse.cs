@@ -28,7 +28,7 @@ namespace SrvSurvey.plotters
 
         private static int pulseTick;
         private static System.Windows.Forms.Timer? timer;
-        private static DateTime? superCruiseOverDriveStopped;
+        private static DateTimeOffset? superCruiseOverDriveStopped;
 
         private static Image pulseBackground;
 
@@ -70,7 +70,7 @@ namespace SrvSurvey.plotters
                     else if (superCruiseOverDriveStopped == null)
                         timer.Stop();
 
-                    if (superCruiseOverDriveStopped < DateTime.UtcNow.AddSeconds(-10))
+                    if (superCruiseOverDriveStopped < DateTimeOffset.UtcNow.AddSeconds(-10))
                         superCruiseOverDriveStopped = null;
 
                     PlotBase2.invalidate(nameof(PlotPulse));
@@ -123,7 +123,7 @@ namespace SrvSurvey.plotters
             }
             else if (superCruiseOverDriveStopped != null)
             {
-                var diff = (DateTime.UtcNow - superCruiseOverDriveStopped.Value).TotalSeconds;
+                var diff = (DateTimeOffset.UtcNow - superCruiseOverDriveStopped.Value).TotalSeconds;
                 var b = diff > 9 ? C.Brushes.cyan : C.Brushes.menuGold;
                 g.FillEllipse(b, width - 10f, height - 31f - (float)diff * -2, 8, 8);
             }

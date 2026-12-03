@@ -123,19 +123,8 @@ namespace SrvSurvey
                     }
                 }
 
-                try
-                {
-                    if (!invokePostProcessor)
-                        Game.initializeEddn();
-
-                    Form mainForm = invokePostProcessor ? new FormPostProcess(args.LastOrDefault()) : new Main();
-                    Application.Run(mainForm);
-                }
-                finally
-                {
-                    if (!invokePostProcessor)
-                        Game.disposeEddn();
-                }
+                Form mainForm = invokePostProcessor ? new FormPostProcess(args.LastOrDefault()) : new Main();
+                Application.Run(mainForm);
             }
             catch (Exception ex)
             {

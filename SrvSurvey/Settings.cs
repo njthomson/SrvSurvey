@@ -343,16 +343,6 @@ namespace SrvSurvey
             Data.saveWithRetry(settingsPath, json);
         }
 
-        internal void SaveStrict()
-        {
-            var json = JsonConvert.SerializeObject(this, Formatting.Indented);
-            var filepathTmp = settingsPath + ".tmp";
-            if (File.Exists(filepathTmp))
-                File.Delete(filepathTmp);
-            File.WriteAllText(filepathTmp, json);
-            File.Move(filepathTmp, settingsPath, true);
-        }
-
         class KeyActionsSettingJsonConverter : Newtonsoft.Json.JsonConverter
         {
             public override bool CanConvert(Type objectType) { return false; }

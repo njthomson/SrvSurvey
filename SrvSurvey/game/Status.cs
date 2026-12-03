@@ -16,7 +16,7 @@ namespace SrvSurvey
 
         #region properties from file
 
-        public DateTime timestamp { get; set; }
+        public DateTimeOffset timestamp { get; set; }
         public string @event { get; set; }
         public StatusFlags Flags { get; set; }
         public StatusFlags2 Flags2 { get; set; }
@@ -121,9 +121,7 @@ namespace SrvSurvey
 
                 DateTimeOffset? snapshotTimestamp = obj.timestamp == default
                     ? null
-                    : obj.timestamp.Kind == DateTimeKind.Local
-                        ? new DateTimeOffset(obj.timestamp.ToUniversalTime())
-                        : new DateTimeOffset(DateTime.SpecifyKind(obj.timestamp, DateTimeKind.Utc));
+                    : obj.timestamp.ToUniversalTime();
                 Volatile.Write(
                     ref _latestSnapshot,
                     Elite.hadManyGameProcs

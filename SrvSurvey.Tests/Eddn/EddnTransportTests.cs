@@ -50,6 +50,19 @@ public sealed class EddnTransportTests
         Assert.Null(payloadHeader["gameVersion"]);
     }
 
+    [Fact]
+    public void CreateUploaderIdHashesCommanderNameDeterministically()
+    {
+        var first = EddnTransport.createUploaderId("Test Cmdr");
+        var normalized = EddnTransport.createUploaderId("  test cmdr  ");
+        var other = EddnTransport.createUploaderId("Other Cmdr");
+
+        Assert.Equal(64, first.Length);
+        Assert.Equal(first, normalized);
+        Assert.NotEqual(first, other);
+        Assert.DoesNotContain("test", first, StringComparison.OrdinalIgnoreCase);
+    }
+
     [Theory]
     [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/test")]
     [InlineData("https://eddn.edcd.io/schemas/dockinggranted/1/TEST")]

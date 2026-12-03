@@ -132,15 +132,6 @@ namespace SrvSurvey
 
         private (JournalEntry?, JObject?) parseNextEntry()
         {
-            return parseEntry(
-                readRaw,
-                ex => Game.log($"parseNextEntry error: {ex.Message}\n{ex.StackTrace}"));
-        }
-
-        internal static (JournalEntry?, JObject?) parseEntry(
-            Func<JObject?> readRaw,
-            Action<Exception>? onError = null)
-        {
             JObject? raw = null;
             try
             {
@@ -151,7 +142,7 @@ namespace SrvSurvey
             }
             catch (Exception ex)
             {
-                onError?.Invoke(ex);
+                Game.log($"parseNextEntry error: {ex.Message}\n{ex.StackTrace}");
             }
 
             // ignore anything else

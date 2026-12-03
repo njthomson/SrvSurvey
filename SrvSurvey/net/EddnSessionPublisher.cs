@@ -37,6 +37,7 @@ namespace SrvSurvey.net
         private readonly Lock enqueueSync = new();
         private readonly Lock companionSync = new();
         private readonly IEddnSessionSink sink;
+        private readonly string commanderName;
         private readonly UploadPayloadHeader header;
         private readonly bool isLegacyClient;
         private readonly string journalFolder;
@@ -80,7 +81,9 @@ namespace SrvSurvey.net
                 throw new ArgumentException("An EDDN session requires a Commander name.", nameof(header));
 
             this.sink = sink;
+            commanderName = header.uploaderID.Trim();
             this.header = header.clone();
+            this.header.uploaderID = EddnTransport.createUploaderId(commanderName);
             isLegacyClient = EddnTransport.isLegacyGameClient(this.header.gameversion);
             this.journalFolder = journalFolder;
             location = initialLocation;
@@ -109,7 +112,7 @@ namespace SrvSurvey.net
             }
         }
 
-        internal string commander => header.uploaderID;
+        internal string commander => commanderName;
 
         internal void onJournalEntry(JObject raw, EddnStatusSnapshot? status = null)
         {
@@ -127,19 +130,19 @@ namespace SrvSurvey.net
                         eventBuild ?? header.gamebuild))
                 {
                     stopSession(
-                        $"EDDN stopped session '{header.uploaderID}' after {eventName} reported a beta/alpha Elite client.");
+                        $"EDDN stopped session '{commanderName}' after {eventName} reported a beta/alpha Elite client.");
                     return;
                 }
             }
 
             if (eventName == "LoadGame")
             {
-                var eventCommander = raw.Value<string>("Commander");
+                var eventCommander = raw.Value<string>("Commander")?.Trim();
                 if (!string.IsNullOrWhiteSpace(eventCommander)
-                    && !eventCommander.Equals(header.uploaderID, StringComparison.OrdinalIgnoreCase))
+                    && !eventCommander.Equals(commanderName, StringComparison.OrdinalIgnoreCase))
                 {
                     stopSession(
-                        $"EDDN stopped session '{header.uploaderID}' after LoadGame identified Commander '{eventCommander}'; "
+                        $"EDDN stopped session '{commanderName}' after LoadGame identified Commander '{eventCommander}'; "
                         + "a new Game session must capture the new Commander before uploads resume.");
                     return;
                 }

@@ -25,7 +25,7 @@ namespace SrvSurvey.forms
             MinimizeBox = false;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(660, 496);
+            ClientSize = new Size(660, 380);
 
             var heading = new Label
             {
@@ -38,25 +38,17 @@ namespace SrvSurvey.forms
             var disclosure = new Label
             {
                 Location = new Point(20, 46),
-                Size = new Size(620, 326),
+                Size = new Size(620, 210),
                 Text =
-                    "SrvSurvey can share public game-world data with the Elite Dangerous Data Network (EDDN). "
-                    + "Sharing is turned off by default until you explicitly opt in.\r\n\r\n"
-                    + "What is sent: newly observed supported journal events (including organic Log/Sample scans "
-                    + "with event-time surface coordinates when available) and the Market, Outfitting, Shipyard, "
-                    + "Fleet Carrier Materials, and NavRoute companion files. Temporary Operations stations, "
-                    + "localized strings, Commander-specific fields, and historical journal entries read at "
-                    + "startup are excluded.\r\n\r\n"
-                    + "Identity and accounts: EDDN does not require an account, API key, or login. SrvSurvey "
-                    + "sends the active session's Commander name as EDDN's uploader identifier, and EDDN "
-                    + "obfuscates it before relaying messages.\r\n\r\n"
-                    + "Local retry queue: unsent messages are queued locally while EDDN is unreachable and "
-                    + "deleted after delivery, permanent rejection, or when you disable sharing.\r\n\r\n"
-                    + "Global scope and safety: this is a global setting for all Commander sessions. Uploads "
-                    + "pause while multiple Elite clients are running because shared status and companion files "
-                    + "cannot be attributed safely. Changes apply when you click Save in Settings.\r\n\r\n"
-                    + "Enable EDDN uploads in only one application at a time—for example, SrvSurvey or EDMC—to "
-                    + "avoid duplicate submissions.",
+                    "SrvSurvey can share public galaxy, station, market, and exploration data with the "
+                    + "Elite Dangerous Data Network (EDDN). No account or API key is required, and sharing "
+                    + "stays off until you enable it.\r\n\r\n"
+                    + "Only newly observed public game events and station files are sent—personal Commander "
+                    + "details and past journal history are excluded. Unsent messages wait in a local queue "
+                    + "if EDDN is unreachable and are deleted after upload or when you disable sharing.\r\n\r\n"
+                    + "This setting applies to all Commander sessions and pauses automatically while multiple "
+                    + "Elite clients are running. Enable EDDN uploads in only one app at a time (for example, "
+                    + "SrvSurvey or EDMC) to avoid duplicate submissions.",
             };
 
             checkEnable = new CheckBox2
@@ -64,7 +56,7 @@ namespace SrvSurvey.forms
                 AutoSize = true,
                 CheckColor = SystemColors.ControlText,
                 LineColor = SystemColors.ActiveBorder,
-                Location = new Point(20, 384),
+                Location = new Point(20, 268),
                 Text = "I choose to share supported data with EDDN",
                 Checked = stagedEnabled,
             };
@@ -72,7 +64,7 @@ namespace SrvSurvey.forms
             var labelStatus = new Label
             {
                 AutoSize = true,
-                Location = new Point(20, 416),
+                Location = new Point(20, 300),
                 Text = pendingCount == 0
                     ? "Local retry queue: empty"
                     : $"Local retry queue: {pendingCount:N0} pending upload(s)",
@@ -84,7 +76,7 @@ namespace SrvSurvey.forms
                 DrawBorder = true,
                 FlatStyle = FlatStyle.Flat,
                 ForeColor = Color.Black,
-                Location = new Point(466, 454),
+                Location = new Point(466, 338),
                 Size = new Size(88, 27),
                 Text = "&OK",
             };
@@ -97,7 +89,7 @@ namespace SrvSurvey.forms
                 DrawBorder = true,
                 FlatStyle = FlatStyle.Flat,
                 ForeColor = Color.Black,
-                Location = new Point(560, 454),
+                Location = new Point(560, 338),
                 Size = new Size(88, 27),
                 Text = "&Cancel",
             };
