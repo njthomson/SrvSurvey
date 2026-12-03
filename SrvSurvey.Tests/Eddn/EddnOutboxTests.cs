@@ -624,6 +624,29 @@ public sealed class EddnOutboxTests
     }
 
     [Fact]
+    public void FailedPersistDeletesOrphanedTempFile()
+    {
+        using var folder = new TemporaryFolder();
+        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+        var store = storePath(path);
+        var now = DateTimeOffset.Parse("2026-07-28T12:00:00Z");
+        var item = queued(now);
+        // Occupy the destination message path with a directory so File.Move fails cleanly on Windows and Linux.
+        Directory.CreateDirectory(Path.Combine(store, item.id.ToString("N") + ".json"));
+
+        using var queue = outbox(
+            path,
+            EddnTransportTests.createTransport(_ =>
+                Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))),
+            () => now);
+        queue.setEnabled(true, discardPendingWhenDisabled: false);
+
+        Assert.False(queue.enqueue(item));
+        Assert.Equal(0, queue.pendingCount);
+        Assert.Empty(Directory.GetFiles(store, "*.tmp"));
+    }
+
+    [Fact]
     public async Task RuntimeGateBlocksDeliveryWithoutDroppingTheQueue()
     {
         using var folder = new TemporaryFolder();

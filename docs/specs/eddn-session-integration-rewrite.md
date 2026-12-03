@@ -10,20 +10,22 @@ never blocking the UI thread on disk or network I/O.
 
 ## Lifetime model
 
-- `Game` exposes one application-lifetime `EDDN` service as a static singleton.
-  It is explicitly initialized in `Program.Main` after `Settings.Load()` and
-  disposed in `Program.Main`'s `finally` block (excluding post-processing). It
-  owns the transport, durable outbox, single-reader background persistence
-  writer, and runtime safety checks.
+- `Main` owns one application-lifetime `EDDN` service (`Main.eddn`), created in
+  `Main`'s constructor after `Settings.Load()` and disposed in `Main.Dispose`
+  right after `removeGame()`. It owns the transport, durable outbox,
+  single-reader background persistence writer, and trigger-based runtime safety
+  checks.
 - Each initialized `Game` owns one `EddnSessionPublisher`. It captures an
-  immutable EDDN header containing that session's Commander and version values,
-  and owns location, body, expansion-flag, crew, signal-batch, companion-read,
-  and companion-deduplication state.
+  immutable EDDN header containing a SHA-256 hash of that session's Commander
+  name (`uploaderID`) and version values, and owns location, body,
+  expansion-flag, crew, signal-batch, companion-read, and companion-deduplication
+  state.
 - Disposing a `Game` cancels its active companion reads and flushes any valid
   `FSSSignalDiscovered` batch captured for that session. Already accepted
-  messages remain owned by `EDDN` with their captured Commander header.
-- No EDDN component is constructed from `Game`'s static initializer, and no
-  EDDN session reads `Game.activeGame` or mutable current-Commander globals.
+  messages remain owned by `EDDN` with their captured header.
+- No EDDN component is constructed from `Game`'s static initializer or
+  post-processing mode, and no EDDN session reads `Game.activeGame` or mutable
+  current-Commander globals.
 
 ## Consent and user interface
 
@@ -31,19 +33,18 @@ never blocking the UI thread on disk or network I/O.
   directly above the Inara button on Settings > External Data.
 - `FormEddnIntegration` stages the user's choice without saving settings or
   mutating the running service directly. Cancelling `FormSettings` discards it.
-- On `FormSettings` save, if EDDN consent changed, `Settings.SaveStrict()`
-  writes `settings.json` synchronously before `Game.eddn.setEnabled(...)` is
-  invoked. A write failure restores the in-memory flag and routes to
-  `FormErrorSubmit.Show(ex)`.
-- The warning states: “Enable EDDN uploads in only one application at a
-  time—for example, SrvSurvey or EDMC—to avoid duplicate submissions.”
+- On `FormSettings` save, `Game.settings.Save()` persists the flag alongside all
+  other settings; `Main.form.eddn.setEnabled(...)` is applied after saving (or
+  before restarting when disabling EDDN alongside a restart-requiring setting).
+- The warning states: “Enable EDDN uploads in only one app at a time (for
+  example, SrvSurvey or EDMC) to avoid duplicate submissions.”
 - Disabling sharing cancels active delivery and deletes pending uploads.
 
 ## EDDN policy and schemas
 
 - Uploads use EDDN's live upload endpoint (`https://eddn.edcd.io:4430/upload/`)
-  with production schema references, normalizing any legacy `/test` suffixes
-  before delivery.
+  with live production schema references; `/test` schema references are rejected
+  on prepare, skipped on upload, and quarantined if found in the local queue.
 - Supported journal schemas: `journal/1` (`Docked`, `FSDJump`, `CarrierJump`,
   `Scan`, `Location`, `SAASignalsFound`), `codexentry/1`, `scanorganic/1`
   (`Log`/`Sample` only, with verified body match and exact event-time `Status`
@@ -62,9 +63,14 @@ never blocking the UI thread on disk or network I/O.
 
 ## Delivery, pacing, and UI-thread safety
 
-- Journal callbacks and UI-thread safety ticks never wait on disk I/O or outbox
-  locks. `EDDN` hands accepted payloads and state transitions to a single-reader
-  background `Channel` writer, bounding staged writes to 4,096 messages.
+- Journal callbacks never wait on disk I/O or outbox locks. `EDDN` hands
+  accepted payloads and state transitions to a single-reader background
+  `Channel` writer, bounding staged writes to 4,096 messages.
+- Multi-process attribution checks are trigger-based inside `EDDN` (5-second
+  cached checks on journal events, fresh checks before shared-file reads and
+  queued uploads, zero checks when idle or empty) and count only Elite clients
+  running under the same Windows user account (`Elite.IsLocalUserProcess()`), so
+  `runas` sessions keep uploading.
 - Each queued payload is persisted atomically (`WriteThrough` + `Flush(true)` +
   `File.Move`) under `eddn-outbox-v1.json.d` before network upload.
 - Pacing matches SrvSurvey-XP: 10s startup delay, 400ms minimum spacing between

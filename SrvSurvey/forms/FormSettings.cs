@@ -437,6 +437,9 @@ namespace SrvSurvey
             // kill current process and reload
             if (restartApp)
             {
+                if (eddnChanged && !this.eddnUploadEnabled)
+                    Main.form.eddn.setEnabled(false);
+
                 try
                 {
                     var targetFID = comboCmdr.SelectedIndex != 0

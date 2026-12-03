@@ -325,6 +325,7 @@ namespace SrvSurvey.net
             finally
             {
                 releaseOwnershipIfInactive();
+                processing.Release();
                 lock (sync)
                 {
                     retrigger = wakeRequested
@@ -334,7 +335,6 @@ namespace SrvSurvey.net
                         && ownershipLease is not null;
                 }
 
-                processing.Release();
                 if (retrigger) triggerProcessing();
             }
         }
@@ -770,6 +770,7 @@ namespace SrvSurvey.net
         private bool persistMessage(EddnQueuedMessage message, out string? errorLog)
         {
             errorLog = null;
+            string? temporary = null;
             try
             {
                 Directory.CreateDirectory(storeFolder);
@@ -784,7 +785,7 @@ namespace SrvSurvey.net
                 }
 
                 var path = messagePath(message.id);
-                var temporary = path + ".tmp";
+                temporary = path + ".tmp";
                 using (var file = new FileStream(
                     temporary,
                     FileMode.Create,
@@ -804,6 +805,7 @@ namespace SrvSurvey.net
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                if (temporary != null) tryDeleteFile(temporary);
                 errorLog = $"EDDN could not persist a pending upload: {ex.Message}";
                 return false;
             }
