@@ -61,15 +61,13 @@
   </resheader>
   <!--Localizable elements are below-->
   <data name="BearingTo">
-    <!--Machine translated-->
-    <value>Roulement : {0}</value>
+    <value>Cap: {0}</value>
     <comment>The bearing to a lat/long location
 {0} int, the heading in degrees</comment>
     <source>Bearing: {0}</source>
   </data>
   <data name="DistanceTo">
-    <!--Machine translated-->
-    <value>Distance : {0}</value>
+    <value>Distance: {0}</value>
     <comment>The distance to a lat/long location
 {0} string, a formatted distance in metres</comment>
     <source>Distance: {0}</source>

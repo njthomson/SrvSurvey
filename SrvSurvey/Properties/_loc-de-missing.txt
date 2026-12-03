@@ -351,10 +351,6 @@
 /plotters/PlotTrackers.de.resx
 	HeaderLine
 
-/plotters/PlotTrackTarget.de.resx
-	BearingTo
-	DistanceTo
-
 /Properties/Codex.de.resx
 	Aleoida
 	Amethyst
