@@ -130,7 +130,7 @@ public sealed class EddnServiceTests
     }
 
     [Fact]
-    public async Task MultipleEliteClientsOrCheckFailureSuspendWithoutDroppingPendingQueue()
+    public async Task MultipleEliteClientsOrCheckFailurePauseOnTriggerWithoutDroppingPendingQueue()
     {
         using var folder = new TemporaryFolder();
         var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
@@ -142,6 +142,8 @@ public sealed class EddnServiceTests
             log: _ => { },
             automaticProcessing: false);
         var logs = new List<string>();
+        var now = DateTimeOffset.Parse("2026-12-03T05:00:00Z");
+        var checkCalls = 0;
         var multipleClients = false;
         var failCheck = false;
 
@@ -149,32 +151,44 @@ public sealed class EddnServiceTests
             transport,
             outbox,
             initialEnabled: true,
-            hasMultipleEliteProcesses: () => failCheck
-                ? throw new InvalidOperationException("process lookup failed")
-                : multipleClients,
-            log: logs.Add);
+            hasMultipleEliteProcesses: () =>
+            {
+                checkCalls++;
+                return failCheck
+                    ? throw new InvalidOperationException("process lookup failed")
+                    : multipleClients;
+            },
+            log: logs.Add,
+            utcNow: () => now);
         await eddn.flushWritesAsync();
+
+        // Idle startup performs zero process checks until a real EDDN trigger arrives.
+        Assert.Equal(0, checkCalls);
 
         var sink = (IEddnSessionSink)eddn;
         Assert.True(sink.tryBeginIngestion(out var generation));
+        Assert.True(sink.tryBeginIngestion(out _));
+        Assert.Equal(1, checkCalls);
         Assert.True(sink.tryEnqueue(prepared(), EddnTransportTests.header(), generation));
         await eddn.flushWritesAsync();
         Assert.Equal(1, eddn.pendingCount);
 
+        // After the 5-second cache expires, the next trigger detects a second local client.
         multipleClients = true;
-        eddn.refreshRuntimeSafety();
-        await eddn.flushWritesAsync();
+        now = now.AddSeconds(6);
         Assert.False(sink.tryBeginIngestion(out _));
+        Assert.Equal(2, checkCalls);
         Assert.Equal(1, eddn.pendingCount);
 
+        // Once the extra local client exits, the next trigger resumes automatically.
         multipleClients = false;
-        eddn.refreshRuntimeSafety();
-        await eddn.flushWritesAsync();
+        now = now.AddSeconds(6);
         Assert.True(sink.tryBeginIngestion(out _));
+        Assert.Equal(3, checkCalls);
 
+        // Process lookup failures fail closed without dropping pending uploads.
         failCheck = true;
-        eddn.refreshRuntimeSafety();
-        await eddn.flushWritesAsync();
+        now = now.AddSeconds(6);
         Assert.False(sink.tryBeginIngestion(out _));
         Assert.Equal(1, eddn.pendingCount);
         Assert.Contains(logs, line => line.Contains("could not be checked", StringComparison.Ordinal));

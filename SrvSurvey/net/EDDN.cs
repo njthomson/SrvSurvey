@@ -12,17 +12,20 @@ namespace SrvSurvey.net
     {
         private const int maximumStagedWrites = 4096;
         private static readonly TimeSpan disposeDrainTimeout = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan processCheckCacheDuration = TimeSpan.FromSeconds(5);
 
         private readonly Lock sync = new();
         private readonly EddnTransport transport;
         private readonly EddnOutbox outbox;
-        private readonly Func<bool> hasMultipleEliteProcesses;
+        private readonly Func<bool> hasMultipleLocalEliteProcesses;
+        private readonly Func<DateTimeOffset> utcNow;
         private readonly Action<string> log;
         private readonly Channel<OutboxCommand> commands;
         private readonly Task writerTask;
         private bool sharingEnabled;
-        private bool publishingSuspended;
-        private bool processDetectionWarningReported;
+        private bool pausedForProcesses;
+        private bool processCheckFailed;
+        private DateTimeOffset? lastProcessCheckAt;
         private bool disposed;
         private long ingestionGeneration;
         private long consentGeneration;
@@ -35,7 +38,8 @@ namespace SrvSurvey.net
                 Path.Combine(Program.dataFolder, "eddn-outbox-v1.json"),
                 transport,
                 runtimeUploadAllowed: isRuntimeUploadAllowed);
-            hasMultipleEliteProcesses = Elite.refreshManyGameProcs;
+            hasMultipleLocalEliteProcesses = Elite.hasMultipleLocalGameProcs;
+            utcNow = () => DateTimeOffset.UtcNow;
             log = message => Game.log(message);
             sharingEnabled = Game.settings.eddnUploadEnabled;
             commands = createCommandChannel();
@@ -48,13 +52,15 @@ namespace SrvSurvey.net
             EddnOutbox outbox,
             bool initialEnabled,
             Func<bool>? hasMultipleEliteProcesses = null,
-            Action<string>? log = null)
+            Action<string>? log = null,
+            Func<DateTimeOffset>? utcNow = null)
         {
             ArgumentNullException.ThrowIfNull(transport);
             ArgumentNullException.ThrowIfNull(outbox);
             this.transport = transport;
             this.outbox = outbox;
-            this.hasMultipleEliteProcesses = hasMultipleEliteProcesses ?? (() => false);
+            hasMultipleLocalEliteProcesses = hasMultipleEliteProcesses ?? (() => false);
+            this.utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
             this.log = log ?? (message => Game.log(message));
             sharingEnabled = initialEnabled;
             commands = createCommandChannel();
@@ -73,63 +79,14 @@ namespace SrvSurvey.net
                 {
                     ingestionGeneration++;
                     consentGeneration++;
+                    lastProcessCheckAt = null;
+                    pausedForProcesses = false;
+                    processCheckFailed = false;
                 }
 
                 sharingEnabled = enabled;
                 commands.Writer.TryWrite(new SetEnabledCommand(enabled));
             }
-        }
-
-        internal void refreshRuntimeSafety()
-        {
-            lock (sync)
-            {
-                if (disposed || !sharingEnabled) return;
-            }
-
-            try
-            {
-                refreshGameProcessSafety(hasMultipleEliteProcesses());
-            }
-            catch (Exception ex)
-            {
-                onProcessCheckFailed(ex);
-            }
-        }
-
-        private void onProcessCheckFailed(Exception? ex = null)
-        {
-            bool shouldLog;
-            lock (sync)
-            {
-                if (disposed || !sharingEnabled) return;
-                shouldLog = !processDetectionWarningReported;
-                processDetectionWarningReported = true;
-            }
-
-            var message = ex != null
-                ? $"EDDN sharing is paused because running Elite instances could not be checked ({ex.Message}); pending uploads were preserved."
-                : "EDDN sharing is paused because running Elite instances could not be checked; pending uploads were preserved.";
-            var changed = setSuspended(true, message);
-            if (shouldLog && !changed && ex != null)
-                writeLog(message);
-        }
-
-        internal bool setSuspended(bool suspended, string? pauseMessage = null)
-        {
-            lock (sync)
-            {
-                if (disposed || publishingSuspended == suspended) return false;
-                publishingSuspended = suspended;
-                ingestionGeneration++;
-                commands.Writer.TryWrite(new SetSuspendedCommand(suspended));
-            }
-
-            writeLog(suspended
-                ? pauseMessage
-                    ?? "EDDN sharing is paused while multiple Elite instances are active; pending uploads were preserved."
-                : "EDDN sharing resumed after runtime attribution checks passed.");
-            return true;
         }
 
         internal Task flushWritesAsync()
@@ -154,8 +111,23 @@ namespace SrvSurvey.net
         {
             lock (sync)
             {
+                if (disposed || !sharingEnabled)
+                {
+                    generation = ingestionGeneration;
+                    return false;
+                }
+            }
+
+            if (!checkLocalProcessSafety(forceFresh: false))
+            {
+                lock (sync) generation = ingestionGeneration;
+                return false;
+            }
+
+            lock (sync)
+            {
                 generation = ingestionGeneration;
-                return !disposed && !publishingSuspended && sharingEnabled;
+                return !disposed && !pausedForProcesses && sharingEnabled;
             }
         }
 
@@ -164,7 +136,7 @@ namespace SrvSurvey.net
             lock (sync)
             {
                 return !disposed
-                    && !publishingSuspended
+                    && !pausedForProcesses
                     && sharingEnabled
                     && ingestionGeneration == generation;
             }
@@ -172,11 +144,13 @@ namespace SrvSurvey.net
 
         bool IEddnSessionSink.verifyRuntimeAttribution(long expectedGeneration)
         {
-            refreshRuntimeSafety();
+            if (!checkLocalProcessSafety(forceFresh: true))
+                return false;
+
             lock (sync)
             {
                 return !disposed
-                    && !publishingSuspended
+                    && !pausedForProcesses
                     && sharingEnabled
                     && ingestionGeneration == expectedGeneration;
             }
@@ -200,7 +174,7 @@ namespace SrvSurvey.net
             lock (sync)
             {
                 if (disposed
-                    || publishingSuspended
+                    || pausedForProcesses
                     || !sharingEnabled
                     || ingestionGeneration != expectedGeneration
                     || Volatile.Read(ref stagedWriteCount) >= maximumStagedWrites)
@@ -224,28 +198,77 @@ namespace SrvSurvey.net
             }
         }
 
-        private void refreshGameProcessSafety(bool hasMultipleEliteProcesses)
+        private bool checkLocalProcessSafety(bool forceFresh)
         {
-            lock (sync) processDetectionWarningReported = false;
-            setSuspended(hasMultipleEliteProcesses);
+            var now = utcNow();
+            lock (sync)
+            {
+                if (disposed || !sharingEnabled) return false;
+                if (!forceFresh
+                    && lastProcessCheckAt is { } checkedAt
+                    && now - checkedAt < processCheckCacheDuration)
+                {
+                    return !pausedForProcesses;
+                }
+            }
+
+            bool multipleLocalClients;
+            Exception? checkFailure = null;
+            try
+            {
+                multipleLocalClients = hasMultipleLocalEliteProcesses();
+            }
+            catch (Exception ex)
+            {
+                multipleLocalClients = true;
+                checkFailure = ex;
+            }
+
+            string? transitionLog = null;
+            lock (sync)
+            {
+                if (disposed || !sharingEnabled) return false;
+                lastProcessCheckAt = now;
+
+                if (multipleLocalClients)
+                {
+                    var wasPaused = pausedForProcesses;
+                    var wasFailed = processCheckFailed;
+                    pausedForProcesses = true;
+                    processCheckFailed = checkFailure != null;
+                    if (!wasPaused) ingestionGeneration++;
+
+                    if (checkFailure != null && (!wasPaused || !wasFailed))
+                    {
+                        transitionLog =
+                            $"EDDN sharing is paused because running local Elite instances could not be checked ({checkFailure.Message}); pending uploads were preserved.";
+                    }
+                    else if (!wasPaused)
+                    {
+                        transitionLog =
+                            "EDDN sharing is paused while multiple Elite instances are active for this user; pending uploads were preserved.";
+                    }
+                }
+                else
+                {
+                    var wasPaused = pausedForProcesses;
+                    pausedForProcesses = false;
+                    processCheckFailed = false;
+                    if (wasPaused)
+                    {
+                        ingestionGeneration++;
+                        transitionLog = "EDDN sharing resumed after runtime attribution checks passed.";
+                    }
+                }
+            }
+
+            writeLog(transitionLog);
+            return !multipleLocalClients;
         }
 
         private bool isRuntimeUploadAllowed()
         {
-            lock (sync)
-            {
-                if (disposed || publishingSuspended || !sharingEnabled)
-                    return false;
-            }
-
-            try
-            {
-                return !hasMultipleEliteProcesses();
-            }
-            catch
-            {
-                return false;
-            }
+            return checkLocalProcessSafety(forceFresh: true);
         }
 
         private async Task runOutboxWriterAsync()
@@ -262,10 +285,6 @@ namespace SrvSurvey.net
 
                         case SetEnabledCommand setEnabledCmd:
                             handleSetEnabled(setEnabledCmd.enabled);
-                            break;
-
-                        case SetSuspendedCommand setSuspendedCmd:
-                            outbox.setSuspended(setSuspendedCmd.suspended);
                             break;
 
                         case FlushCommand flush:
@@ -295,7 +314,7 @@ namespace SrvSurvey.net
                 }
 
                 if (consentCurrent)
-                    persisted = outbox.enqueue(persist.message, allowWhileSuspended: true);
+                    persisted = outbox.enqueue(persist.message);
             }
             finally
             {
@@ -323,26 +342,12 @@ namespace SrvSurvey.net
             if (enabled)
             {
                 bool draining;
-                bool isSuspended;
                 lock (sync)
                 {
                     if (!sharingEnabled) return;
                     draining = disposed;
-                    isSuspended = publishingSuspended;
                 }
 
-                if (!draining)
-                {
-                    refreshRuntimeSafety();
-                    lock (sync)
-                    {
-                        if (!sharingEnabled) return;
-                        draining = disposed;
-                        isSuspended = publishingSuspended;
-                    }
-                }
-
-                outbox.setSuspended(isSuspended);
                 outbox.setEnabled(
                     true,
                     discardPendingWhenDisabled: false,
@@ -407,8 +412,6 @@ namespace SrvSurvey.net
             Action? onRejected) : OutboxCommand;
 
         private sealed record SetEnabledCommand(bool enabled) : OutboxCommand;
-
-        private sealed record SetSuspendedCommand(bool suspended) : OutboxCommand;
 
         private sealed record FlushCommand(TaskCompletionSource completion) : OutboxCommand;
     }

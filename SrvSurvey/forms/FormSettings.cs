@@ -432,9 +432,6 @@ namespace SrvSurvey
 
             Game.settings.Save();
 
-            if (eddnChanged)
-                Main.form.eddn.setEnabled(this.eddnUploadEnabled);
-
             this.DialogResult = DialogResult.OK;
 
             // kill current process and reload
@@ -455,6 +452,9 @@ namespace SrvSurvey
                 // close all plotters
                 Program.closeAllPlotters();
                 PlotBase2.closeAll();
+
+                if (eddnChanged)
+                    Main.form.eddn.setEnabled(this.eddnUploadEnabled);
             }
 
             if (Game.settings.streamOneOverlay)

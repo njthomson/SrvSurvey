@@ -567,41 +567,7 @@ public sealed class EddnOutboxTests
     }
 
     [Fact]
-    public async Task SuspensionPreservesPendingMessagesUntilResumed()
-    {
-        using var folder = new TemporaryFolder();
-        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
-        var now = DateTimeOffset.Parse("2026-07-28T12:00:00Z");
-        var calls = 0;
-        using var queue = outbox(
-            path,
-            EddnTransportTests.createTransport(_ =>
-            {
-                calls++;
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
-            }),
-            () => now);
-        queue.setEnabled(true, discardPendingWhenDisabled: false);
-        Assert.True(queue.enqueue(queued(now)));
-
-        queue.setSuspended(true);
-        await queue.processDue(ct);
-
-        Assert.Equal(0, calls);
-        Assert.Equal(1, queue.pendingCount);
-        Assert.True(Directory.Exists(storePath(path)));
-        Assert.False(queue.enqueue(queued(now, "Blocked Port")));
-
-        queue.setSuspended(false);
-        await queue.processDue(ct);
-
-        Assert.Equal(1, calls);
-        Assert.Equal(0, queue.pendingCount);
-        Assert.False(Directory.Exists(storePath(path)));
-    }
-
-    [Fact]
-    public async Task SuspensionCancelsActiveUploadWithoutMutatingRetryState()
+    public async Task DisablingWithoutDiscardCancelsActiveUploadWithoutMutatingRetryState()
     {
         using var folder = new TemporaryFolder();
         var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
@@ -617,18 +583,44 @@ public sealed class EddnOutboxTests
         var processing = queue.processDue(ct);
         await handler.Entered.WaitAsync(TimeSpan.FromSeconds(2), ct);
 
-        queue.setSuspended(true);
+        queue.setEnabled(false, discardPendingWhenDisabled: false);
         await processing.WaitAsync(TimeSpan.FromSeconds(2), ct);
 
         var saved = Assert.Single(loadSaved(path));
         Assert.Equal(0, saved.attempts);
         Assert.Equal(now, saved.nextAttempt);
 
-        queue.setSuspended(false);
+        queue.setEnabled(true, discardPendingWhenDisabled: false);
         await queue.processDue(ct);
 
         Assert.Equal(2, handler.Calls);
         Assert.Equal(0, queue.pendingCount);
+    }
+
+    [Fact]
+    public async Task EmptyOutboxDoesNotInvokeRuntimeGate()
+    {
+        using var folder = new TemporaryFolder();
+        var path = Path.Combine(folder.path, "eddn-outbox-v1.json");
+        var now = DateTimeOffset.Parse("2026-07-28T12:00:00Z");
+        var gateCalls = 0;
+        using var queue = new EddnOutbox(
+            path,
+            EddnTransportTests.createTransport(_ =>
+                Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK))),
+            log: _ => { },
+            utcNow: () => now,
+            automaticProcessing: false,
+            runtimeUploadAllowed: () =>
+            {
+                gateCalls++;
+                return true;
+            });
+        queue.setEnabled(true, discardPendingWhenDisabled: false);
+
+        await queue.processDue(ct);
+
+        Assert.Equal(0, gateCalls);
     }
 
     [Fact]

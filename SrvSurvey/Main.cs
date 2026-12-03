@@ -319,10 +319,8 @@ namespace SrvSurvey
                 try
                 {
                     lastProcCheck = DateTime.Now;
-                    if (Game.settings.eddnUploadEnabled)
-                        this.eddn.refreshRuntimeSafety();
-                    else
-                        Elite.refreshManyGameProcs();
+                    var procs = Elite.GetGameProcs();
+                    Elite.hadManyGameProcs = procs.Length > 1;
 
                     // handle single/multiple processes
                     btnNextWindow.Visible = Elite.hadManyGameProcs;

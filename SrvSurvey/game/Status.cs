@@ -48,7 +48,7 @@ namespace SrvSurvey
         /// <summary> The names of properties that changed when last reading the file </summary>
         [JsonIgnore] public HashSet<string> changed = new();
         [JsonIgnore] private EddnStatusSnapshot? _latestSnapshot;
-        [JsonIgnore] internal EddnStatusSnapshot? latestSnapshot => Elite.hadManyGameProcs ? null : Volatile.Read(ref _latestSnapshot);
+        [JsonIgnore] internal EddnStatusSnapshot? latestSnapshot => Volatile.Read(ref _latestSnapshot);
 
         private FileSystemWatcher? fileWatcher;
         //private bool haveRead;
@@ -124,14 +124,12 @@ namespace SrvSurvey
                     : obj.timestamp.ToUniversalTime();
                 Volatile.Write(
                     ref _latestSnapshot,
-                    Elite.hadManyGameProcs
-                        ? null
-                        : new EddnStatusSnapshot(
-                            snapshotTimestamp,
-                            obj.BodyName,
-                            obj.hasLatLong,
-                            obj.Latitude,
-                            obj.Longitude));
+                    new EddnStatusSnapshot(
+                        snapshotTimestamp,
+                        obj.BodyName,
+                        obj.hasLatLong,
+                        obj.Latitude,
+                        obj.Longitude));
 
                 /* TODO: This is not ready ... need a way to safely initialize the credit balance
                 // to help multi-boxing ... ignore changes if credits AND GuiFocus or fire-group change at the same time

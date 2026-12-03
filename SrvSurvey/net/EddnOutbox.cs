@@ -50,7 +50,6 @@ namespace SrvSurvey.net
         private int cachedPendingCount;
         private FileStream? ownershipLease;
         private bool enabled;
-        private bool suspended;
         private bool wakeRequested;
         private bool loadingTruncated;
         private bool ownershipWarningReported;
@@ -170,7 +169,7 @@ namespace SrvSurvey.net
                     shouldStopTimer = true;
                     version = nextScheduleVersionLocked();
                 }
-                else if (suspended || !startProcessing)
+                else if (!startProcessing)
                 {
                     wakeRequested = false;
                     shouldStopTimer = true;
@@ -182,7 +181,7 @@ namespace SrvSurvey.net
                     scheduleDelay = ownershipRetryDelay;
                     version = nextScheduleVersionLocked();
                 }
-                else if (changed || acquiredOwnership)
+                else if ((changed || acquiredOwnership) && pending.Count > 0)
                 {
                     wakeRequested = true;
                     scheduleDelay = startupDelay;
@@ -202,52 +201,7 @@ namespace SrvSurvey.net
             writeLog(sharingLog);
         }
 
-        internal void setSuspended(bool value)
-        {
-            CancellationTokenSource? cancellation = null;
-            List<string> ownershipLogs = [];
-            TimeSpan? scheduleDelay = null;
-            var shouldStopTimer = false;
-            long version = 0;
-            lock (sync)
-            {
-                if (disposed || suspended == value) return;
-                suspended = value;
-                if (suspended)
-                {
-                    wakeRequested = false;
-                    cancellation = replaceActivityCancellationLocked();
-                    shouldStopTimer = true;
-                    version = nextScheduleVersionLocked();
-                }
-                else if (enabled)
-                {
-                    tryAcquireOwnershipLocked(ownershipLogs);
-                    if (ownershipLease is null)
-                    {
-                        wakeRequested = true;
-                        scheduleDelay = ownershipRetryDelay;
-                        version = nextScheduleVersionLocked();
-                    }
-                    else if (pending.Count > 0)
-                    {
-                        wakeRequested = true;
-                        scheduleDelay = TimeSpan.Zero;
-                        version = nextScheduleVersionLocked();
-                    }
-                }
-            }
-
-            cancelAndDispose(cancellation);
-            if (shouldStopTimer)
-                stopTimer(version);
-            else if (scheduleDelay.HasValue)
-                schedule(scheduleDelay.Value, version);
-
-            writeLogs(ownershipLogs);
-        }
-
-        internal bool enqueue(EddnQueuedMessage message, bool allowWhileSuspended = false)
+        internal bool enqueue(EddnQueuedMessage message)
         {
             ArgumentNullException.ThrowIfNull(message);
             string? persistenceLog = null;
@@ -257,7 +211,6 @@ namespace SrvSurvey.net
             lock (sync)
             {
                 if (!enabled
-                    || (!allowWhileSuspended && suspended)
                     || disposed
                     || ownershipLease is null)
                 {
@@ -280,12 +233,9 @@ namespace SrvSurvey.net
                     {
                         Volatile.Write(ref cachedPendingCount, pending.Count);
                         queued = true;
-                        if (!suspended)
-                        {
-                            wakeRequested = true;
-                            shouldSchedule = true;
-                            version = nextScheduleVersionLocked();
-                        }
+                        wakeRequested = true;
+                        shouldSchedule = true;
+                        version = nextScheduleVersionLocked();
                     }
                 }
             }
@@ -307,8 +257,6 @@ namespace SrvSurvey.net
 
                 while (true)
                 {
-                    if (!checkRuntimeUploadAllowed()) return;
-
                     if (!tryDequeueReadyMessage(
                         cancellationToken,
                         out var next,
@@ -325,6 +273,8 @@ namespace SrvSurvey.net
 
                     using (combined)
                     {
+                        if (!checkRuntimeUploadAllowed()) return;
+
                         EddnUploadResult? result = null;
                         Exception? failure = null;
                         try
@@ -379,7 +329,6 @@ namespace SrvSurvey.net
                 {
                     retrigger = wakeRequested
                         && enabled
-                        && !suspended
                         && !disposed
                         && automaticProcessing
                         && ownershipLease is not null;
@@ -398,7 +347,6 @@ namespace SrvSurvey.net
                 if (disposed) return;
                 disposed = true;
                 enabled = false;
-                suspended = true;
                 wakeRequested = false;
                 cancellation = replaceActivityCancellationLocked();
             }
@@ -432,7 +380,7 @@ namespace SrvSurvey.net
             long version = 0;
             lock (sync)
             {
-                if (!enabled || suspended || disposed) return false;
+                if (!enabled || disposed) return false;
                 if (ownershipLease is null)
                     tryAcquireOwnershipLocked(ownershipLogs);
 
@@ -471,13 +419,13 @@ namespace SrvSurvey.net
             {
                 wakeRequested = false;
                 reschedule = enabled
-                    && !suspended
                     && !disposed
-                    && ownershipLease is not null;
+                    && ownershipLease is not null
+                    && pending.Count > 0;
                 if (reschedule) version = nextScheduleVersionLocked();
             }
 
-            if (reschedule) schedule(startupDelay, version);
+            if (reschedule) schedule(ownershipRetryDelay, version);
             return false;
         }
 
@@ -497,7 +445,6 @@ namespace SrvSurvey.net
             {
                 wakeRequested = false;
                 if (!enabled
-                    || suspended
                     || disposed
                     || ownershipLease is null)
                 {
@@ -550,7 +497,7 @@ namespace SrvSurvey.net
             List<string> logs = [];
             lock (sync)
             {
-                if (!enabled || suspended || disposed)
+                if (!enabled || disposed)
                 {
                     return false;
                 }
@@ -670,7 +617,6 @@ namespace SrvSurvey.net
         private TimeSpan? computeNextDelayLocked(DateTimeOffset now)
         {
             if (!enabled
-                || suspended
                 || ownershipLease is null
                 || pending.Count == 0)
             {

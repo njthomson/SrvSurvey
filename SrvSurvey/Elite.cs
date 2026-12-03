@@ -2,6 +2,7 @@
 using SrvSurvey.plotters;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Principal;
 using System.Xml.Linq;
 
 namespace SrvSurvey
@@ -56,17 +57,23 @@ namespace SrvSurvey
         }
 
         /// <summary>
-        /// Refreshes the shared multiple-game flag without retaining process handles.
-        /// EDDN uses this immediately before accepting journal data so shared sidecar
-        /// files cannot be attributed while more than one Elite client is active.
+        /// Returns true when more than one Elite client is running under the current user
+        /// account and therefore sharing local Status.json and companion JSON files.
+        /// Clients launched under another user via runas use separate profile folders.
         /// </summary>
-        public static bool refreshManyGameProcs()
+        public static bool hasMultipleLocalGameProcs()
         {
             var processes = GetGameProcs();
             try
             {
-                hadManyGameProcs = processes.Length > 1;
-                return hadManyGameProcs;
+                var localCount = 0;
+                foreach (var process in processes)
+                {
+                    if (process.IsLocalUserProcess() && ++localCount > 1)
+                        return true;
+                }
+
+                return false;
             }
             finally
             {
@@ -328,19 +335,50 @@ namespace SrvSurvey
         [DllImport("advapi32.dll", SetLastError = true)]
         static extern bool OpenProcessToken(IntPtr ProcessHandle, uint DesiredAccess, out IntPtr TokenHandle);
 
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool CloseHandle(IntPtr hObject);
+
         const uint TOKEN_QUERY = 0x0008;
+
+        private static readonly SecurityIdentifier? currentUserSid = getCurrentUserSid();
+
+        private static SecurityIdentifier? getCurrentUserSid()
+        {
+            try
+            {
+                using var identity = WindowsIdentity.GetCurrent();
+                return identity.User;
+            }
+            catch
+            {
+                return null;
+            }
+        }
 
         public static bool IsLocalUserProcess(this Process process)
         {
             IntPtr tokenHandle = IntPtr.Zero;
             try
             {
-                OpenProcessToken(process.Handle, TOKEN_QUERY, out tokenHandle);
+                if (!OpenProcessToken(process.Handle, TOKEN_QUERY, out tokenHandle))
+                    return false;
+
+                if (currentUserSid != null)
+                {
+                    using var identity = new WindowsIdentity(tokenHandle);
+                    return identity.User == currentUserSid;
+                }
+
                 return true;
             }
             catch
             {
                 return false;
+            }
+            finally
+            {
+                if (tokenHandle != IntPtr.Zero)
+                    CloseHandle(tokenHandle);
             }
         }
 
