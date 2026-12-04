@@ -1,6 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
-  <!-- Pre-loc from: https://raw.githubusercontent.com/EDCD/EDDI/refs/heads/develop/DataDefinitions/Properties/Commodities.es.resx -->
   <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
     <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
     <xsd:element name="root" msdata:IsDataSet="true">
@@ -192,7 +191,6 @@
     <source>Ancient Relic</source>
   </data>
   <data name="AncientRelicTG">
-    <!--Machine translated-->
     <value>Reliquia sin clasificar</value>
     <comment>Commodity AncientRelicTG</comment>
     <source>Unclassified Relic</source>
@@ -283,7 +281,6 @@
     <source>Auto-Fabricators</source>
   </data>
   <data name="AzCancriFormula42">
-    <!--Machine translated-->
     <value>AZ Cancri Fórmula 42</value>
     <comment>Commodity AzCancriFormula42</comment>
     <source>AZ Cancri Formula 42</source>
@@ -409,7 +406,7 @@
     <source>CD-75 Kitten Brand Coffee</source>
   </data>
   <data name="CD75CatCoffee">
-    <value>Cafe marca Kitten de CD-75</value>
+    <value>Café marca Kitten de CD-75</value>
     <comment>Commodity CD75CatCoffee </comment>
     <source>CD-75 Kitten Brand Coffee</source>
   </data>
@@ -464,7 +461,6 @@
     <source>Chi Eridani Marine Paste</source>
   </data>
   <data name="ClassifiedExperimentalEquipment">
-    <!--Machine translated-->
     <value>Equipos experimentales clasificados</value>
     <comment>Commodity ClassifiedExperimentalEquipment</comment>
     <source>Classified Experimental Equipment</source>
@@ -520,7 +516,7 @@
     <source>Consumer Technology</source>
   </data>
   <data name="CoolingHoses">
-    <value>Hornos microbianos</value>
+    <value>Conductos de refrigeración de microtejido</value>
     <comment>Commodity CoolingHoses</comment>
     <source>Micro-weave Cooling Hoses</source>
   </data>
@@ -535,7 +531,6 @@
     <source>Coquim Spongiform Victuals</source>
   </data>
   <data name="CoralSap">
-    <!--Machine translated-->
     <value>Savia de coral</value>
     <comment>Commodity CoralSap</comment>
     <source>Coral Sap</source>
@@ -606,7 +601,7 @@
     <source>Domestic Appliances</source>
   </data>
   <data name="Drones">
-    <value>Drón</value>
+    <value>Dron</value>
     <comment>Commodity Drones</comment>
     <source>Limpet</source>
   </data>
@@ -626,7 +621,7 @@
     <source>Eleu Thermals</source>
   </data>
   <data name="EmergencyPowerCells">
-    <value>Células de Energía de Emergencia</value>
+    <value>Células de Energía Auxiliar</value>
     <comment>Commodity EmergencyPowerCells</comment>
     <source>Emergency Power Cells</source>
   </data>
@@ -967,19 +962,16 @@
     <source>Kachirigin Filter Leeches</source>
   </data>
   <data name="KaineAidSupplies">
-    <!--Machine translated-->
     <value>Suministros de ayuda Kaine</value>
     <comment>Powerplay</comment>
     <source>Kaine Aid Supplies</source>
   </data>
   <data name="KaineLobbyingMaterial">
-    <!--Machine translated-->
     <value>Material de cabildeo de Kaine</value>
     <comment>Powerplay</comment>
     <source>Kaine Lobbying Material</source>
   </data>
   <data name="KaineMisinformation">
-    <!--Machine translated-->
     <value>Desinformación de Kaine</value>
     <comment>Powerplay</comment>
     <source>Kaine Misinformation</source>
@@ -1015,7 +1007,6 @@
     <source>Kongga Ale</source>
   </data>
   <data name="KorroKungPellets">
-    <!--Machine translated-->
     <value>Koro Kung Pellets</value>
     <comment>Commodity KoroKungPellets</comment>
     <source>Koro Kung Pellets</source>
@@ -1056,7 +1047,6 @@
     <source>Lavigny Garrison Supplies</source>
   </data>
   <data name="LavignyStrategicReports">
-    <!--Machine translated-->
     <value>Informes estratégicos de Lavigny</value>
     <comment>Powerplay</comment>
     <source>Lavigny Strategic Reports</source>
@@ -1217,7 +1207,7 @@
     <source>Micro Controllers</source>
   </data>
   <data name="MilitaryGradeFabrics">
-    <value>Tejido de categoría mililtar</value>
+    <value>Tejido de categoría militar</value>
     <comment>Commodity MilitaryGradeFabrics</comment>
     <source>Military Grade Fabrics</source>
   </data>
@@ -1267,7 +1257,7 @@
     <source>Motrona Experience Jelly</source>
   </data>
   <data name="MukusubiiChitinOs">
-    <value>Quitiaros de Mukusubil</value>
+    <value>Quitiaros de Mukusubii</value>
     <comment>Commodity MukusubiiChitin_Os</comment>
     <source>Mukusubii Chitin-Os</source>
   </data>
@@ -1287,7 +1277,7 @@
     <source>Muon Imager</source>
   </data>
   <data name="MysteriousIdol">
-    <value>Idolo misterioso</value>
+    <value>Ídolo misterioso</value>
     <comment>Commodity MysteriousIdol</comment>
     <source>Mysterious Idol</source>
   </data>
@@ -1322,7 +1312,7 @@
     <source>Nerve Agents</source>
   </data>
   <data name="NgadandariFireOpals">
-    <value>Opalos ígneos de Ngadandari</value>
+    <value>Ópalos ígneos de Ngadandari</value>
     <comment>Commodity NgadandariFireOpals</comment>
     <source>Ngadandari Fire Opals</source>
   </data>
@@ -1387,7 +1377,6 @@
     <source>Onionhead Samples</source>
   </data>
   <data name="Opal">
-    <!--Machine translated-->
     <value>Ópalo del vacío</value>
     <comment>Commodity Opal</comment>
     <source>Void Opal</source>
@@ -1458,7 +1447,6 @@
     <source>Personal Effects</source>
   </data>
   <data name="PersonalGifts">
-    <!--Machine translated-->
     <value>Regalos festivos</value>
     <comment>Commodity.PersonalGifts</comment>
     <source>Festive Gifts</source>
@@ -1564,13 +1552,11 @@
     <source>Reinforced Mounting Plate</source>
   </data>
   <data name="RepublicanFieldSupplies">
-    <!--Machine translated-->
     <value>Suministros de campo de arquero</value>
     <comment>Commodity RepublicanFieldSupplies</comment>
     <source>Archer's Field Supplies</source>
   </data>
   <data name="RepublicanGarisonSupplies">
-    <!--Machine translated-->
     <value>Suministros de la ciudadela de arqueros</value>
     <comment>Commodity RepublicanGarisonSupplies</comment>
     <source>Archer Garrison Supplies</source>
@@ -1581,7 +1567,6 @@
     <source>Resonating Separators</source>
   </data>
   <data name="RestrictedIntel">
-    <!--Machine translated-->
     <value>Información restringida de Archer</value>
     <comment>Commodity RestrictedIntel</comment>
     <source>Archer's Restricted Intel</source>
@@ -1757,7 +1742,6 @@
     <source>Space Pioneer Relics</source>
   </data>
   <data name="Steel">
-    <!--Machine translated-->
     <value>Acero</value>
     <comment>Steel commodity</comment>
     <source>Steel</source>
@@ -1838,7 +1822,7 @@
     <source>Telemetry Suite</source>
   </data>
   <data name="TerrainEnrichmentSystems">
-    <value>Enriquecimiento terrrestre</value>
+    <value>Sistemas de Enriquecimiento terrestre</value>
     <comment>Commodity TerrainEnrichmentSystems</comment>
     <source>Land Enrichment Systems</source>
   </data>
@@ -1853,43 +1837,36 @@
     <source>Thallium</source>
   </data>
   <data name="ThargoidBoneFragments">
-    <!--Machine translated-->
     <value>Fragmentos óseos</value>
     <comment>Commodity ThargoidBoneFragments</comment>
     <source>Bone Fragments</source>
   </data>
   <data name="ThargoidCystSpecimen">
-    <!--Machine translated-->
     <value>Muestra de quiste</value>
     <comment>Commodity ThargoidCystSpecimen</comment>
     <source>Cyst Specimen</source>
   </data>
   <data name="ThargoidGeneratorTissueSample">
-    <!--Machine translated-->
     <value>Muestra de tejido cáustico</value>
     <comment>Commodity ThargoidGeneratorTissueSample</comment>
     <source>Caustic Tissue Sample</source>
   </data>
   <data name="ThargoidHeart">
-    <!--Machine translated-->
     <value>Corazón Thargoide</value>
     <comment>Commodity ThargoidHeart</comment>
     <source>Thargoid Heart</source>
   </data>
   <data name="ThargoidOrganSample">
-    <!--Machine translated-->
     <value>Muestra de órgano</value>
     <comment>Commodity ThargoidOrganSample</comment>
     <source>Organ Sample</source>
   </data>
   <data name="ThargoidPod">
-    <!--Machine translated-->
     <value>Cápsula de bioalmacenamiento Thargoid</value>
     <comment>Commodity ThargoidPod</comment>
     <source>Thargoid Bio-storage Capsule</source>
   </data>
   <data name="ThargoidScoutTissueSample">
-    <!--Machine translated-->
     <value>Muestra de tejido Thargoid Scout</value>
     <comment>Commodity ThargoidScoutTissueSample</comment>
     <source>Thargoid Scout Tissue Sample</source>
@@ -1900,19 +1877,16 @@
     <source>Thargoid Cyclops Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType10a">
-    <!--Machine translated-->
     <value>Muestra de tejido profundo Titan Maw</value>
     <comment>Commodity ThargoidTissueSampleType10a</comment>
     <source>Titan Maw Deep Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType10b">
-    <!--Machine translated-->
     <value>Muestra de tejido de Titan Maw</value>
     <comment>Commodity ThargoidTissueSampleType10b</comment>
     <source>Titan Maw Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType10c">
-    <!--Machine translated-->
     <value>Muestra parcial de tejido Titan Maw</value>
     <comment>Commodity ThargoidTissueSampleType10c</comment>
     <source>Titan Maw Partial Tissue Sample</source>
@@ -1933,43 +1907,36 @@
     <source>Thargoid Hydra Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType5">
-    <!--Machine translated-->
     <value>Muestra de tejido de Thargoid Orthrus</value>
     <comment>Commodity ThargoidTissueSampleType5</comment>
     <source>Thargoid Orthrus Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType6">
-    <!--Machine translated-->
     <value>Muestra de tejido de guja thargoide</value>
     <comment>Commodity ThargoidTissueSampleType6</comment>
     <source>Thargoid Glaive Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType7">
-    <!--Machine translated-->
     <value>Muestra de tejido de guadaña thargoide</value>
     <comment>Commodity ThargoidTissueSampleType7</comment>
     <source>Thargoid Scythe Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType9a">
-    <!--Machine translated-->
     <value>Muestra de tejido profundo Titan</value>
     <comment>Commodity ThargoidTissueSampleType9a</comment>
     <source>Titan Deep Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType9b">
-    <!--Machine translated-->
     <value>Muestra de tejido Titan</value>
     <comment>Commodity ThargoidTissueSampleType9b</comment>
     <source>Titan Tissue Sample</source>
   </data>
   <data name="ThargoidTissueSampleType9c">
-    <!--Machine translated-->
     <value>Muestra parcial de tejido Titan</value>
     <comment>Commodity ThargoidTissueSampleType9c</comment>
     <source>Titan Partial Tissue Sample</source>
   </data>
   <data name="ThargoidTitanDriveComponent">
-    <!--Machine translated-->
     <value>Componente de accionamiento Thargoid Titan</value>
     <comment>Commodity ThargoidTitanDriveComponent</comment>
     <source>Thargoid Titan Drive Component</source>
@@ -2080,18 +2047,16 @@
     <source>Thargoid Link</source>
   </data>
   <data name="UnknownBiologicalMatter">
-    <value>Materia Biológica Zargoide</value>
+    <value>Materia Biológica Thargoide</value>
     <comment>Commodity UnknownBiologicalMatter</comment>
     <source>Thargoid Biological Matter</source>
   </data>
   <data name="UnknownMineral">
-    <!--Machine translated-->
     <value>Mineral de aguja impura</value>
     <comment>Commodity UnknownMineral</comment>
     <source>Impure Spire Mineral</source>
   </data>
   <data name="UnknownRefinedMineral">
-    <!--Machine translated-->
     <value>Mineral de aguja semirrefinado</value>
     <comment>Commodity UnknownRefinedMineral</comment>
     <source>Semi-Refined Spire Mineral</source>
@@ -2102,7 +2067,6 @@
     <source>Thargoid Resin</source>
   </data>
   <data name="UnknownSack">
-    <!--Machine translated-->
     <value>Chatarra de membrana protectora</value>
     <comment>Commodity UnknownSack</comment>
     <source>Protective Membrane Scrap</source>
@@ -2118,7 +2082,6 @@
     <source>Unmarked Military supplies</source>
   </data>
   <data name="UnocuppiedEscapePod">
-    <!--Machine translated-->
     <value>Cápsula de escape desocupada</value>
     <comment>Commodity UnocuppiedEscapePod</comment>
     <source>Unoccupied Escape Pod</source>

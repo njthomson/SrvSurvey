@@ -563,6 +563,75 @@ namespace SrvSurvey.game
 
         #endregion
 
+        #region bio prediction context cache
+
+        // Per-system water/ammonia/starCodes cache used by BioPredictor.predict().
+
+        [JsonIgnore]
+        private bool _withinGuardianBubble;
+        [JsonIgnore]
+        private bool _withinTubersBubble;
+        [JsonIgnore]
+        private bool _hasWaterPlanet;
+        [JsonIgnore]
+        private bool _hasAmmoniaPlanet;
+        [JsonIgnore]
+        private HashSet<string>? _starCodes;
+
+        public void invalidateBioContext ()
+        {
+            _starCodes = null;//Force system info to be recomputed
+        }
+
+        /// <summary>
+        /// Returns (and lazily computes/caches) whether this system has a water/earthlike planet,
+        /// an ammonia planet, and the distinct set of flattened star type codes present anywhere
+        /// in the system.
+        /// </summary>
+        public (bool withinGuardianBubble, bool withinTubersBubble, bool hasWaterPlanet, bool hasAmmoniaPlanet, HashSet<string> starCodes) getBioContext()
+        {
+            if (this._starCodes == null)
+            {
+                // calc distance to nearest Guardian bubble
+                var withinGuardianBubble = Game.codexRef.isWithinGuardianBubble(this.starPos);
+                // calc distance to nearest Tubers bubble
+                var withinTubersBubble = Game.codexRef.isWithinTubersBubble(this.starPos);
+                var hasWaterPlanet = false;
+                var hasAmmoniaPlanet = false;
+                var starCodes = new HashSet<string>();
+
+                foreach (var b in this.bodies)
+                {
+                    var pc = b.planetClass;
+                    if (pc != null)
+                    {
+                        //Identify if the system contains a GG with water-based life, water giant, water world or earthlike world
+                        if (!hasWaterPlanet &&
+                                (pc.Contains("Water", StringComparison.OrdinalIgnoreCase) ||
+                                    pc.StartsWith("Earth", StringComparison.OrdinalIgnoreCase)))
+                            hasWaterPlanet = true;
+                        //Ammonia world, or GG with ammonia life
+                        if (!hasAmmoniaPlanet &&
+                                pc.Contains("Ammonia", StringComparison.OrdinalIgnoreCase))
+                            hasAmmoniaPlanet = true;
+                    }
+                    if (b.type == SystemBodyType.Star && !string.IsNullOrEmpty(b.starType))
+                    {
+                        starCodes.Add(Util.flattenStarType(b.starType));
+                    }
+                }
+                this._withinGuardianBubble = withinGuardianBubble;
+                this._withinTubersBubble = withinTubersBubble;
+                this._hasWaterPlanet = hasWaterPlanet;
+                this._hasAmmoniaPlanet = hasAmmoniaPlanet;
+                this._starCodes = starCodes;
+            }
+
+            return (this._withinGuardianBubble, this._withinTubersBubble, this._hasWaterPlanet, this._hasAmmoniaPlanet, this._starCodes!);
+        }
+
+        #endregion
+
         #region journal processing
 
         private SystemBody findOrCreate(string bodyName, int bodyId)
@@ -668,7 +737,12 @@ namespace SrvSurvey.game
                 body.terraformable = entry.TerraformState == "Terraformable";
             body.mass = entry.MassEM > 0 ? entry.MassEM : entry.StellarMass; // mass
             body.distanceFromArrivalLS = entry.DistanceFromArrivalLS;
+            body.orbitalPeriod = entry.OrbitalPeriod;
             body.semiMajorAxis = entry.SemiMajorAxis;
+            body.orbitalEccentricity = entry.Eccentricity;
+            body.orbitalInclination = entry.OrbitalInclination;
+            body.argOfPeriapsis = entry.Periapsis;
+            body.ascendingNode = entry.AscendingNode;
             body.absoluteMagnitude = entry.AbsoluteMagnitude;
             body.radius = entry.Radius;
             body.parents = entry.Parents;
@@ -696,6 +770,10 @@ namespace SrvSurvey.game
                 // body.starSubClass = entry.Subclass; // needed ?
             }
             if (entry.Materials?.Count > 0) body.materials = entry.Materials.ToDictionary(_ => _.Name, _ => _.Percent);
+
+            // planetClass and/or starType may have just changed above - invalidate the
+            // cached water/ammonia/starCodes bio context so the next prediction recomputes it.
+            this.invalidateBioContext();
 
             if (entry.Rings != null)
             {
@@ -1361,7 +1439,12 @@ namespace SrvSurvey.game
                 if (body.type == SystemBodyType.SolidBody && entry.isLandable == true) body.type = SystemBodyType.LandableBody;
 
                 if (body.distanceFromArrivalLS == 0) body.distanceFromArrivalLS = entry.distanceToArrival;
+                if (body.orbitalPeriod == 0) body.orbitalPeriod = (entry.orbitalPeriod ?? 0);
                 if (body.semiMajorAxis == 0) body.semiMajorAxis = Util.lsToM(entry.semiMajorAxis ?? 0); // convert from LS to M
+                if (body.orbitalEccentricity == 0) body.orbitalEccentricity = (entry.orbitalEccentricity ?? 0);
+                if (body.orbitalInclination == 0) body.orbitalInclination = (entry.orbitalInclination ?? 0);
+                if (body.argOfPeriapsis == 0) body.argOfPeriapsis = (entry.argOfPeriapsis ?? 0);
+                if (body.ascendingNode == 0) body.ascendingNode = (entry.ascendingNode ?? 0);
                 if (body.absoluteMagnitude == 0) body.absoluteMagnitude = entry.absoluteMagnitude;
                 if (body.radius == 0 && entry.radius > 0) body.radius = entry.radius * 1000;
                 body.planetClass ??= getPlanetClassFromExternal(entry.subType);
@@ -1493,7 +1576,12 @@ namespace SrvSurvey.game
                 if (body.type == SystemBodyType.SolidBody && entry.isLandable == true) body.type = SystemBodyType.LandableBody;
 
                 if (body.distanceFromArrivalLS == 0) body.distanceFromArrivalLS = entry.distanceToArrival ?? 0;
+                if (body.orbitalPeriod == 0) body.orbitalPeriod = (entry.orbitalPeriod ?? 0);
                 if (body.semiMajorAxis == 0) body.semiMajorAxis = Util.lsToM(entry.semiMajorAxis ?? 0); // convert from LS to M
+                if (body.orbitalEccentricity == 0) body.orbitalEccentricity = (entry.orbitalEccentricity ?? 0);
+                if (body.orbitalInclination == 0) body.orbitalInclination = (entry.orbitalInclination ?? 0);
+                if (body.argOfPeriapsis == 0) body.argOfPeriapsis = (entry.argOfPeriapsis ?? 0);
+                if (body.ascendingNode == 0) body.ascendingNode = (entry.ascendingNode ?? 0);
                 if (body.absoluteMagnitude == 0) body.absoluteMagnitude = entry.absoluteMagnitude ?? 0;
                 if (body.radius == 0 && entry.radius != null) body.radius = entry.radius.Value * 1000;
                 if (body.radius == 0 && entry.solarRadius != null) body.radius = (decimal)entry.solarRadius * 695_700_000; // radius of the sun in m
@@ -2159,7 +2247,22 @@ namespace SrvSurvey.game
         public double distanceFromArrivalLS;
 
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
+        public double orbitalPeriod;
+
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
         public double semiMajorAxis;
+
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
+        public double orbitalEccentricity;
+
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
+        public double orbitalInclination;
+
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
+        public double argOfPeriapsis;
+
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
+        public double ascendingNode;
 
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
         public double absoluteMagnitude;
@@ -2309,13 +2412,13 @@ namespace SrvSurvey.game
             return false;
         }
 
-        [JsonIgnore]
-        public List<SystemBody> parentBodies => this.parents?
-            .Select(p => this.system.bodies.Find(b => b.id == p.id))
-            .Where(b => b != null)
-            .Cast<SystemBody>()
-            .ToList()
-            ?? new();
+            [JsonIgnore]
+            public List<SystemBody> parentBodies => this.parents?
+                .Select(p => this.system.bodies.Find(b => b.id == p.id))
+                .Where(b => b != null)
+                .Cast<SystemBody>()
+                .ToList()
+                ?? new();
 
         public double getRelativeBrightness(SystemBody star)
         {
@@ -2326,16 +2429,25 @@ namespace SrvSurvey.game
                 return 0;
             }
 
-            var commonParent = getCommonParent(star);
+            // Luminosity term: L ∝ (R * T^2)^2
+            var radiusTemp2 = (double) star.radius * star.surfaceTemperature * star.surfaceTemperature;
 
-            var dist1 = this.euclidianDistance(commonParent);
-            var dist2 = star.euclidianDistance(commonParent);
-            var dist = Math.Pow(dist1 + dist2, 0.5);
-            if (!BioPredictor.runningBioTests)
-                Game.log($"Euclidian distance from {this.name} to {star.name}: {dist}");
-            var temp2 = Math.Pow(star.surfaceTemperature, 2);
-            var sqrtWat = (double)star.radius * temp2 / dist;
-            return Math.Pow(sqrtWat, 2);
+            var commonParent = this.getCommonParent(star);
+            var meanInv = OrbitIntegrator.meanInverseSquare(this, star, commonParent);
+
+            // No usable orbit data -> infinite "distance" -> brightness 0 (unchanged behaviour: ranks last)
+            if (double.IsInfinity(meanInv) || meanInv <= 0) return 0;
+
+
+            /*if (BioPredictor.runningBioTests)
+            {
+                Game.log($"Effective brightness of {star.name} to {this.name}: {radiusTemp2 * radiusTemp2 * meanInv:N10}");
+                Game.log($"Radius: {star.radius}, Temp: {star.surfaceTemperature}, meanInv: {meanInv}");
+                Game.log($"semiMajor: {star.semiMajorAxis}, period: {star.orbitalPeriod}, eccentricity: {star.orbitalEccentricity}, inclination: {star.orbitalInclination}, ascendingNode: {star.ascendingNode}");
+
+            }*/
+
+            return radiusTemp2 * radiusTemp2 * meanInv;
         }
 
         public SystemBody? getCommonParent(SystemBody sibling)
@@ -2343,20 +2455,6 @@ namespace SrvSurvey.game
             return parentBodies.Find(p => p == sibling || sibling.parentBodies.Contains(p));
         }
 
-        public double euclidianDistance(SystemBody? target)
-        {
-            if (target == this) return 0;
-            // start with our own distance, then sum our parents until we reach (or exclude) the target
-            var dist = Math.Pow(this.semiMajorAxis, 2);
-            foreach (var parent in this.parentBodies)
-            {
-                if (parent.id == target?.id) return dist; // <-- I think this is correct
-                dist += Math.Pow(parent.semiMajorAxis, 2);
-                //if (parent.id == target?.id) return dist;
-            }
-
-            return dist;
-        }
 
         [JsonIgnore]
         public int countAnalyzedBioSignals => this.organisms?.Count(_ => _.analyzed) ?? 0;
@@ -2471,6 +2569,9 @@ namespace SrvSurvey.game
 
             this.predictions.Clear();
             var knownRewards = 0L;
+            List<string>? bodyPredictions = null;// Store predictions if we have them so we don't have to do expensive recompute
+            List<string> getPredictions() => bodyPredictions ??= BioPredictor.predict(this);
+            var delta = this.bioSignalCount;
 
             // predict valid species within the genus ...
             if (this.organisms?.Count > 0)
@@ -2487,24 +2588,20 @@ namespace SrvSurvey.game
                     }
 
                     // otherwise predict within the genus
-                    var genusPredictions = BioPredictor.predict(this);
-                    foreach (var speciesName in genusPredictions)
+                    foreach (var speciesName in getPredictions())
                     {
                         var match = Game.codexRef.matchFromVariantDisplayName(speciesName);
                         if (match != null)
                             this.predictions[speciesName] = match.variant;
                     }
                 }
+                delta -= this.organisms.Count(o => o.species != null);
             }
 
             // predict the whole body if there are signals unaccounted for
-            var delta = this.bioSignalCount;
-            if (this.organisms?.Count > 0)
-                delta -= this.organisms.Count(o => o.species != null);
             if (delta > 0)
             {
-                var bodyPredictions = BioPredictor.predict(this);
-                foreach (var speciesName in bodyPredictions)
+                foreach (var speciesName in getPredictions())
                 {
                     var match = Game.codexRef.matchFromVariantDisplayName(speciesName);
                     if (match == null) continue;
@@ -2761,7 +2858,22 @@ namespace SrvSurvey.game
         /// Returns true if this is a regional or cmdr first discovery
         /// </summary>
         [JsonIgnore]
-        public bool isFirst => (this.isNewEntry && Game.settings.highlightRegionalFirsts) || this.isCmdrFirst;
+        public bool isFirst
+        {
+            get
+            {
+                // look-up entryId if we don't already know it
+                if (this.entryId == 0 && this.variant != null)
+                {
+                    var match = Game.codexRef.matchFromVariant(this.variant);
+                    if (match != null)
+                        this.entryId = long.Parse(match.variant.entryId, CultureInfo.InvariantCulture);
+                }
+                bool discoveredInRegion = this.entryId == 0 ? false : Game.activeGame?.cmdrCodex?.isDiscoveredInRegion(this.entryId, Game.activeGame.cmdr.galacticRegion) ?? false;
+                bool isFirstDiscovered = Game.activeGame?.cmdrCodex?.isPersonalFirstDiscovery(this.entryId, this.body.system.address, this.body.id) ?? false;
+                return (!discoveredInRegion && Game.settings.highlightRegionalFirsts) || this.isNewEntry || isFirstDiscovered;
+            }
+        }
 
         [JsonIgnore]
         public string prefix
