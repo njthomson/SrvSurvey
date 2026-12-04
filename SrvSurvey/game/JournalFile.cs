@@ -132,12 +132,13 @@ namespace SrvSurvey
 
         private (JournalEntry?, JObject?) parseNextEntry()
         {
+            JObject? raw = null;
             try
             {
-                var entry = readRaw()!;
-                if (entry == null) return (null, null);
+                raw = readRaw();
+                if (raw == null) return (null, null);
 
-                return (hydrate(entry), entry);
+                return (hydrate(raw), raw);
             }
             catch (Exception ex)
             {
@@ -145,7 +146,7 @@ namespace SrvSurvey
             }
 
             // ignore anything else
-            return (null, null);
+            return (null, raw);
         }
 
         public static JournalEntry? hydrate(JObject? entry)

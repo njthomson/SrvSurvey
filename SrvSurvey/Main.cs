@@ -37,12 +37,14 @@ namespace SrvSurvey
         public static Main form;
         public static bool isClosing;
         public KeyboardHook hook;
+        internal readonly EDDN eddn;
 
         public Main()
         {
             Game.log("Starting main form...");
             form = this;
             InitializeComponent();
+            this.eddn = new EDDN();
             btnSearch.Font = GameColors.Fonts.segoeEmoji_16_ns;
             btnGuardian.Font = GameColors.Fonts.segoeEmoji_16_ns;
             btnTravel.Font = GameColors.Fonts.segoeEmoji_16_ns;

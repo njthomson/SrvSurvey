@@ -18,6 +18,7 @@ namespace SrvSurvey
         public string? firstTab;
         private readonly Dictionary<string, FieldInfo> map = new();
         private Color colorScreenshotBanner = Game.settings.screenshotBannerColor;
+        private bool eddnUploadEnabled = Game.settings.eddnUploadEnabled;
         private Dictionary<KeyAction, string>? nextKeyActions;
 
         private int codexImageCount;
@@ -426,6 +427,9 @@ namespace SrvSurvey
                 theme.saveUpdates();
             }
 
+            var eddnChanged = this.eddnUploadEnabled != Game.settings.eddnUploadEnabled;
+            Game.settings.eddnUploadEnabled = this.eddnUploadEnabled;
+
             Game.settings.Save();
 
             this.DialogResult = DialogResult.OK;
@@ -433,6 +437,9 @@ namespace SrvSurvey
             // kill current process and reload
             if (restartApp)
             {
+                if (eddnChanged && !this.eddnUploadEnabled)
+                    Main.form.eddn.setEnabled(false);
+
                 try
                 {
                     var targetFID = comboCmdr.SelectedIndex != 0
@@ -448,6 +455,9 @@ namespace SrvSurvey
                 // close all plotters
                 Program.closeAllPlotters();
                 PlotBase2.closeAll();
+
+                if (eddnChanged)
+                    Main.form.eddn.setEnabled(this.eddnUploadEnabled);
             }
 
             if (Game.settings.streamOneOverlay)
@@ -958,6 +968,16 @@ namespace SrvSurvey
         {
             var child = new FormApiKeyRCC();
             child.ShowDialog(this);
+        }
+
+        private void btnConfigureEddn_Click(object sender, EventArgs e)
+        {
+            using var child = new FormEddnIntegration(
+                this.eddnUploadEnabled,
+                Game.settings.eddnUploadEnabled,
+                Main.form.eddn.pendingCount);
+            if (child.ShowDialog(this) == DialogResult.OK)
+                this.eddnUploadEnabled = child.eddnUploadEnabled;
         }
 
         private void btnSetApiKeyInara_Click(object sender, EventArgs e)

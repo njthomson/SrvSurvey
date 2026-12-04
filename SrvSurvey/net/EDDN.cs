@@ -1,452 +1,434 @@
-﻿using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using SrvSurvey.game;
-using System.Text;
-
-// https://github.com/EDCD/EDDN/blob/live/README.md
+using System.Threading.Channels;
 
 namespace SrvSurvey.net
 {
-    /// <summary> For uploading to EDDN </summary>
-    internal class EDDN
+    /// <summary>
+    /// Application-lifetime EDDN delivery service. Commander and journal state
+    /// belong to <see cref="EddnSessionPublisher"/>, while this service owns the
+    /// durable outbox, its background persistence writer, and runtime safety checks.
+    /// </summary>
+    internal sealed class EDDN : IEddnSessionSink, IDisposable
     {
-        public static UploadPayloadHeader? header;
-        private static HttpClient client;
-        private static string useEnv = "dev";
-        private static bool logAllUploads;
-        private static Dictionary<string, string> urls = new()
-        {
-            { "dev", "https://dev.eddn.edcd.io:4432/upload/" },
-            { "beta", "https://beta.eddn.edcd.io:4431/upload/" },
-            { "live", "https://eddn.edcd.io:4430/upload/" }
-        };
+        private const int maximumStagedWrites = 4096;
+        private static readonly TimeSpan disposeDrainTimeout = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan processCheckCacheDuration = TimeSpan.FromSeconds(5);
 
-        static EDDN()
+        private readonly Lock sync = new();
+        private readonly EddnTransport transport;
+        private readonly EddnOutbox outbox;
+        private readonly Func<bool> hasMultipleLocalEliteProcesses;
+        private readonly Func<DateTimeOffset> utcNow;
+        private readonly Action<string> log;
+        private readonly Channel<OutboxCommand> commands;
+        private readonly Task writerTask;
+        private bool sharingEnabled;
+        private bool pausedForProcesses;
+        private bool processCheckFailed;
+        private DateTimeOffset? lastProcessCheckAt;
+        private bool disposed;
+        private long ingestionGeneration;
+        private long consentGeneration;
+        private int stagedWriteCount;
+
+        internal EDDN()
         {
-            client = new HttpClient(); // Not yet --> Util.getResilienceHandler());
-            client.DefaultRequestHeaders.Add("user-agent", Program.userAgent);
+            transport = new EddnTransport(userAgent: Program.userAgent);
+            outbox = new EddnOutbox(
+                Path.Combine(Program.dataFolder, "eddn-outbox-v1.json"),
+                transport,
+                runtimeUploadAllowed: isRuntimeUploadAllowed);
+            hasMultipleLocalEliteProcesses = Elite.hasMultipleLocalGameProcs;
+            utcNow = () => DateTimeOffset.UtcNow;
+            log = message => Game.log(message);
+            sharingEnabled = Game.settings.eddnUploadEnabled;
+            commands = createCommandChannel();
+            writerTask = Task.Run(runOutboxWriterAsync);
+            commands.Writer.TryWrite(new SetEnabledCommand(sharingEnabled));
         }
 
-        private async Task upload(JObject message, string schemaRef)
+        internal EDDN(
+            EddnTransport transport,
+            EddnOutbox outbox,
+            bool initialEnabled,
+            Func<bool>? hasMultipleEliteProcesses = null,
+            Action<string>? log = null,
+            Func<DateTimeOffset>? utcNow = null)
         {
-            if (!Game.settings.eddnUpload || EDDN.header == null) return;
+            ArgumentNullException.ThrowIfNull(transport);
+            ArgumentNullException.ThrowIfNull(outbox);
+            this.transport = transport;
+            this.outbox = outbox;
+            hasMultipleLocalEliteProcesses = hasMultipleEliteProcesses ?? (() => false);
+            this.utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
+            this.log = log ?? (message => Game.log(message));
+            sharingEnabled = initialEnabled;
+            commands = createCommandChannel();
+            writerTask = Task.Run(runOutboxWriterAsync);
+            commands.Writer.TryWrite(new SetEnabledCommand(sharingEnabled));
+        }
 
-            if (logAllUploads)
+        internal int pendingCount => outbox.pendingCount + Math.Max(0, Volatile.Read(ref stagedWriteCount));
+
+        internal void setEnabled(bool enabled)
+        {
+            lock (sync)
             {
-                Game.log($"Send to EDDN: {message.Value<string>("event")}\r\n" + JsonConvert.SerializeObject(new JObject
+                if (disposed) return;
+                if (!enabled || sharingEnabled != enabled)
                 {
-                    ["$schemaRef"] = schemaRef,
-                    ["header"] = JObject.FromObject(EDDN.header!),
-                    ["message"] = message,
-                }, Formatting.Indented));
-            }
+                    ingestionGeneration++;
+                    consentGeneration++;
+                    lastProcessCheckAt = null;
+                    pausedForProcesses = false;
+                    processCheckFailed = false;
+                }
 
-            var payload = JsonConvert.SerializeObject(new JObject
-            {
-                ["$schemaRef"] = schemaRef,
-                ["header"] = JObject.FromObject(EDDN.header!),
-                ["message"] = message,
-            });
-            var url = urls[Game.settings.eddnEnvironment ?? useEnv];
-            if (url != urls["live"]) schemaRef += "/test";
-
-            if (DateTime.Now.Year > 3000)
-            {
-                var response = await client.PostAsync(url, new StringContent(payload, Encoding.UTF8, "application/json"));
-
-                Game.log($"EDDN upload response: {response.StatusCode} : {response.ReasonPhrase}");
-
-                var body = await response.Content.ReadAsStringAsync();
-                if (!response.IsSuccessStatusCode)
-                    Game.log($"EDDN.upload: failed: payload:\r\n{payload}\r\nbody:\r\n{body}");
+                sharingEnabled = enabled;
+                commands.Writer.TryWrite(new SetEnabledCommand(enabled));
             }
         }
 
-        private void trim(JObject obj, params List<string> names)
+        internal Task flushWritesAsync()
         {
-            foreach (var name in names)
+            var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (sync)
             {
-                if (name.StartsWith("*"))
+                if (disposed)
                 {
-                    // remove anything ending with the given name
-                    foreach (var x in obj.Properties().ToList())
-                        if (x.Name.EndsWith(name.Substring(1)))
-                            obj.Remove(x.Name);
+                    tcs.TrySetResult();
+                    return tcs.Task;
+                }
+
+                if (!commands.Writer.TryWrite(new FlushCommand(tcs)))
+                    tcs.TrySetResult();
+            }
+
+            return tcs.Task;
+        }
+
+        bool IEddnSessionSink.tryBeginIngestion(out long generation)
+        {
+            lock (sync)
+            {
+                if (disposed || !sharingEnabled)
+                {
+                    generation = ingestionGeneration;
+                    return false;
+                }
+            }
+
+            if (!checkLocalProcessSafety(forceFresh: false))
+            {
+                lock (sync) generation = ingestionGeneration;
+                return false;
+            }
+
+            lock (sync)
+            {
+                generation = ingestionGeneration;
+                return !disposed && !pausedForProcesses && sharingEnabled;
+            }
+        }
+
+        bool IEddnSessionSink.isGenerationCurrent(long generation)
+        {
+            lock (sync)
+            {
+                return !disposed
+                    && !pausedForProcesses
+                    && sharingEnabled
+                    && ingestionGeneration == generation;
+            }
+        }
+
+        bool IEddnSessionSink.verifyRuntimeAttribution(long expectedGeneration)
+        {
+            if (!checkLocalProcessSafety(forceFresh: true))
+                return false;
+
+            lock (sync)
+            {
+                return !disposed
+                    && !pausedForProcesses
+                    && sharingEnabled
+                    && ingestionGeneration == expectedGeneration;
+            }
+        }
+
+        bool IEddnSessionSink.tryEnqueue(
+            EddnPreparedMessage prepared,
+            UploadPayloadHeader header,
+            long expectedGeneration,
+            Action? onRejected)
+        {
+            ArgumentNullException.ThrowIfNull(prepared);
+            ArgumentNullException.ThrowIfNull(header);
+
+            long acceptedConsentGeneration;
+            var queued = EddnTransport.prepare(
+                prepared.message,
+                prepared.schemaRef,
+                header);
+
+            lock (sync)
+            {
+                if (disposed
+                    || pausedForProcesses
+                    || !sharingEnabled
+                    || ingestionGeneration != expectedGeneration
+                    || Volatile.Read(ref stagedWriteCount) >= maximumStagedWrites)
+                {
+                    return false;
+                }
+
+                acceptedConsentGeneration = consentGeneration;
+                Interlocked.Increment(ref stagedWriteCount);
+                if (!commands.Writer.TryWrite(new PersistCommand(
+                    queued,
+                    acceptedConsentGeneration,
+                    prepared.eventName,
+                    onRejected)))
+                {
+                    Interlocked.Decrement(ref stagedWriteCount);
+                    return false;
+                }
+
+                return true;
+            }
+        }
+
+        private bool checkLocalProcessSafety(bool forceFresh)
+        {
+            var now = utcNow();
+            lock (sync)
+            {
+                if (disposed || !sharingEnabled) return false;
+                if (!forceFresh
+                    && lastProcessCheckAt is { } checkedAt
+                    && now - checkedAt < processCheckCacheDuration)
+                {
+                    return !pausedForProcesses;
+                }
+            }
+
+            bool multipleLocalClients;
+            Exception? checkFailure = null;
+            try
+            {
+                multipleLocalClients = hasMultipleLocalEliteProcesses();
+            }
+            catch (Exception ex)
+            {
+                multipleLocalClients = true;
+                checkFailure = ex;
+            }
+
+            string? transitionLog = null;
+            lock (sync)
+            {
+                if (disposed || !sharingEnabled) return false;
+                lastProcessCheckAt = now;
+
+                if (multipleLocalClients)
+                {
+                    var wasPaused = pausedForProcesses;
+                    var wasFailed = processCheckFailed;
+                    pausedForProcesses = true;
+                    processCheckFailed = checkFailure != null;
+                    if (!wasPaused) ingestionGeneration++;
+
+                    if (checkFailure != null && (!wasPaused || !wasFailed))
+                    {
+                        transitionLog =
+                            $"EDDN sharing is paused because running local Elite instances could not be checked ({checkFailure.Message}); pending uploads were preserved.";
+                    }
+                    else if (!wasPaused)
+                    {
+                        transitionLog =
+                            "EDDN sharing is paused while multiple Elite instances are active for this user; pending uploads were preserved.";
+                    }
                 }
                 else
                 {
-                    obj.Remove(name);
+                    var wasPaused = pausedForProcesses;
+                    pausedForProcesses = false;
+                    processCheckFailed = false;
+                    if (wasPaused)
+                    {
+                        ingestionGeneration++;
+                        transitionLog = "EDDN sharing resumed after runtime attribution checks passed.";
+                    }
                 }
             }
 
-            // recurse as needed
-            foreach (var val in obj.Values())
+            writeLog(transitionLog);
+            return !multipleLocalClients;
+        }
+
+        private bool isRuntimeUploadAllowed()
+        {
+            return checkLocalProcessSafety(forceFresh: true);
+        }
+
+        private async Task runOutboxWriterAsync()
+        {
+            await foreach (var command in commands.Reader.ReadAllAsync().ConfigureAwait(false))
             {
-                if (val.Type == JTokenType.Object)
+                try
                 {
-                    trim((JObject)val, names);
+                    switch (command)
+                    {
+                        case PersistCommand persist:
+                            handlePersist(persist);
+                            break;
+
+                        case SetEnabledCommand setEnabledCmd:
+                            handleSetEnabled(setEnabledCmd.enabled);
+                            break;
+
+                        case FlushCommand flush:
+                            flush.completion.TrySetResult();
+                            break;
+                    }
                 }
-                else if (val.Type == JTokenType.Array)
+                catch (Exception ex)
                 {
-                    foreach (var item in (JArray)val)
-                        if (item.Type == JTokenType.Object)
-                            trim((JObject)item, names);
+                    if (command is FlushCommand flush)
+                        flush.completion.TrySetResult();
+                    writeLog($"EDDN background queue command failed: {ex.Message}");
                 }
             }
         }
 
-        public void onJournalEntry(Game game, IJournalEntry entry, JObject raw) { /* ignore */ }
-
-        public void onJournalEntry(Game game, CodexEntry _, JObject raw)
+        private void handlePersist(PersistCommand persist)
         {
-            if (raw.Value<long>("SystemAddress") != game.systemData?.address || game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // trim (BodyID will be put back below if conditions are met)
-            trim(message, "*_Localised", nameof(CodexEntry.BodyID), nameof(CodexEntry.IsNewEntry), nameof(CodexEntry.NewTraitsDiscovered));
-
-            // augment
-            message["StarSystem"] = raw.Value<string>("System");
-            message["StarPos"] = new JArray(game.systemData.starPos);
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            // Only set body name/ID if status.json has a BodyName and it matches the body we are tracking ...
-            if (game.status.BodyName != null && game.systemBody != null && game.status.BodyName == game.systemBody.name)
+            var persisted = false;
+            try
             {
-                message["BodyName"] = game.status.BodyName;
+                bool consentCurrent;
+                lock (sync)
+                {
+                    consentCurrent = sharingEnabled
+                        && consentGeneration == persist.expectedConsentGeneration;
+                }
 
-                // Set BodyID only if it matches our tracked body and that name matches status.json
-                if (raw.Value<int>("BodyID") == game.systemBody.id)
-                    message["BodyID"] = game.systemBody.id;
+                if (consentCurrent)
+                    persisted = outbox.enqueue(persist.message);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref stagedWriteCount);
             }
 
-            upload(message, "https://eddn.edcd.io/schemas/codexentry/1").justDoIt();
+            if (!persisted)
+            {
+                persist.onRejected?.Invoke();
+                bool consentStillCurrent;
+                lock (sync)
+                {
+                    consentStillCurrent = !disposed
+                        && sharingEnabled
+                        && consentGeneration == persist.expectedConsentGeneration;
+                }
+
+                if (consentStillCurrent)
+                    writeLog($"EDDN could not persist {persist.eventName} for upload.");
+            }
         }
 
-        public void onJournalEntry(Game game, ApproachSettlement _, JObject raw)
+        private void handleSetEnabled(bool enabled)
         {
-            if (raw.Value<long>("SystemAddress") != game.systemData?.address || game.journals == null) return;
+            if (enabled)
+            {
+                bool draining;
+                lock (sync)
+                {
+                    if (!sharingEnabled) return;
+                    draining = disposed;
+                }
 
-            // serialize
-            var message = new JObject(raw);
-
-            // trim
-            trim(message, "*_Localised");
-
-            // augment
-            message["StarSystem"] = game.systemData.name;
-            message["StarPos"] = new JArray(game.systemData.starPos);
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/approachsettlement/1").justDoIt();
+                outbox.setEnabled(
+                    true,
+                    discardPendingWhenDisabled: false,
+                    startProcessing: !draining);
+            }
+            else
+            {
+                outbox.setEnabled(false, discardPendingWhenDisabled: true);
+            }
         }
 
-        public void onJournalEntry(Game game, Market _, JObject raw)
+        public void Dispose()
         {
-            if (raw.Value<string>("StarSystem") != game.systemData?.name || game.journals == null) return;
-            var marketFile = game.marketFile;
-            if (marketFile.Items.Count == 0) return;
+            lock (sync)
+            {
+                if (disposed) return;
+                disposed = true;
+                ingestionGeneration++;
+                commands.Writer.TryComplete();
+            }
 
-            // TODO: ...
+            try
+            {
+                writerTask.Wait(disposeDrainTimeout);
+            }
+            catch
+            {
+                // Shutdown must remain non-throwing.
+            }
 
-            //// serialize market.json
-            //var message = new JObject()
-            //{
-            //    { "systemName", marketFile.StarSystem },
-            //    { "stationName", marketFile.StationName },
-            //    { "MarketId", game.marketFile.MarketId  },
-            //    { "StationType", game.marketFile.StationType },
-            //    { "CarrierDockingAccess", game.marketFile.CarrierDockingAccess },
-            //};
-
-            //// trim
-            //trim(message, "*_Localised", nameof(MarketFile.StationType), nameof(MarketFile.Item.Producer), nameof(MarketFile.Item.Rare), nameof(MarketFile.Item.id));
-            //// Skip commodities with "categoryname": "NonMarketable" (i.e. Limpets - not purchasable in station market) or a non-empty"legality": string (not normally traded at this station market).
-            //var trimmedItems = ((JArray)message[nameof(MarketFile.Items)]!).Where(x => x.Value<string>(nameof(MarketFile.Item.Category)).Contains("NonMarketable") && );
-            //message[nameof(MarketFile.Items)] = new JArray(trimmedItems);
-
-            //upload(message, "https://eddn.edcd.io/schemas/commodity/3").justDoIt();
+            outbox.Dispose();
+            transport.Dispose();
         }
 
-        public void onJournalEntry(Game game, DockingGranted _, JObject raw)
+        private void writeLog(string? message)
         {
-            if (game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // augment
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/dockinggranted/1").justDoIt();
+            if (string.IsNullOrWhiteSpace(message)) return;
+            try
+            {
+                log(message);
+            }
+            catch
+            {
+                // Diagnostics must never interrupt EDDN delivery.
+            }
         }
 
-        public void onJournalEntry(Game game, DockingDenied _, JObject raw)
-        {
-            if (game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // augment
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/dockingdenied/1").justDoIt();
-        }
-
-        public void onJournalEntry(Game game, FSSAllBodiesFound _, JObject raw)
-        {
-            if (raw.Value<long>("SystemAddress") != game.systemData?.address || game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // augment
-            message["StarPos"] = new JArray(game.systemData.starPos);
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/fssallbodiesfound/1").justDoIt();
-        }
-
-        public void onJournalEntry(Game game, FSSBodySignals _, JObject raw)
-        {
-            if (raw.Value<long>("SystemAddress") != game.systemData?.address || game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // trim
-            trim(message, "*_Localised");
-
-            // augment
-            message["StarSystem"] = game.systemData.name;
-            message["StarPos"] = new JArray(game.systemData.starPos);
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/fssbodysignals/1").justDoIt();
-        }
-
-        public void onJournalEntry(Game game, FSSDiscoveryScan _, JObject raw)
-        {
-            if (raw.Value<long>("SystemAddress") != game.systemData?.address || game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // trim
-            trim(message, "*_Localised", nameof(FSSDiscoveryScan.Progress));
-
-            // augment
-            message["StarPos"] = new JArray(game.systemData.starPos);
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/fssdiscoveryscan/1").justDoIt();
-        }
-
-        public void onJournalEntry(Game game, FSSSignalDiscovered entry, JObject raw)
-        {
-            if (raw.Value<long>("SystemAddress") != game.systemData?.address || game.journals == null) return;
-
-            // TODO: ... batching ...
-
-            //// serialize
-            //raw.Value<long>("SystemAddress")
-
-            //// trim
-            //trim(message, "*_Localised", nameof(FSSDiscoveryScan.Progress));
-
-            //// augment
-            //message["StarPos"] = new JArray(game.systemData.starPos);
-            //if (game.journals.isGameOdyssey.HasValue) message["odyssey"] = game.journals.isGameOdyssey.Value;
-            //if (game.journals.isGameHorizons.HasValue) message["horizons"] = game.journals.isGameHorizons.Value;
-
-            //upload(message, "https://eddn.edcd.io/schemas/fsssignaldiscovered/1").justDoIt();
-        }
-
-        public void onJournalEntry(Game game, NavBeaconScan _, JObject raw)
-        {
-            if (raw.Value<long>("SystemAddress") != game.systemData?.address || game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // augment
-            message["StarSystem"] = game.systemData.name;
-            message["StarPos"] = new JArray(game.systemData.starPos);
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/navbeaconscan/1").justDoIt();
-        }
-
-        public void onJournalEntry(Game game, NavRoute entry, JObject raw)
-        {
-            if (game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // augment
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/navroute/1").justDoIt();
-        }
-
-        // TODO: Outfitting ?
-
-        // TODO: Shipyard ?
-
-        public void onJournalEntry(Game game, ScanBaryCentre _, JObject raw)
-        {
-            if (raw.Value<long>("SystemAddress") != game.systemData?.address || game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // augment
-            message["StarPos"] = new JArray(game.systemData.starPos);
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/scanbarycentre/1").justDoIt();
-        }
-
-
-        // The following use the same schemaRef
-
-        public void onJournalEntry(Game game, Docked _, JObject raw)
-        {
-            if (raw.Value<long>("SystemAddress") != game.systemData?.address || game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // trim
-            trim(message, "*_Localised", nameof(Docked.Wanted), nameof(Docked.ActiveFine), nameof(Docked.CockpitBreach)); // StationEconomyKeys?
-
-            // augment
-            message["StarPos"] = new JArray(game.systemData.starPos);
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/journal/1").justDoIt();
-        }
-
-        public void onJournalEntry(Game game, FSDJump entry, JObject raw)
-        {
-            if (raw.Value<long>("SystemAddress") != game.systemData?.address || game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // trim
-            trim(message, "*_Localised", "Wanted", nameof(FSDJump.BoostUsed), nameof(FSDJump.FuelLevel), nameof(FSDJump.FuelUsed), nameof(FSDJump.JumpDist), "HappiestSystem", "HomeSystem", nameof(SystemFaction.MyReputation), "SquadronFaction");
-
-            // augment
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/journal/1").justDoIt();
-        }
-
-        public void onJournalEntry(Game game, CarrierJump _, JObject raw)
-        {
-            if (raw.Value<long>("SystemAddress") != game.systemData?.address || game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // trim
-            trim(message, "*_Localised", "Wanted", nameof(FSDJump.BoostUsed), nameof(FSDJump.FuelLevel), nameof(FSDJump.FuelUsed), nameof(FSDJump.JumpDist), "HappiestSystem", "HomeSystem", nameof(SystemFaction.MyReputation), "SquadronFaction");
-
-            // augment
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/journal/1").justDoIt();
-        }
-
-        public void onJournalEntry(Game game, Scan _, JObject raw)
-        {
-            if (raw.Value<long>("SystemAddress") != game.systemData?.address || game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // trim
-            trim(message, "*_Localised");
-
-            // augment
-            message["StarPos"] = new JArray(game.systemData.starPos);
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/journal/1").justDoIt();
-        }
-
-        public void onJournalEntry(Game game, Location _, JObject raw)
-        {
-            if (raw.Value<long>("SystemAddress") != game.systemData?.address || game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // trim
-            trim(message, "*_Localised", "Wanted", nameof(Location.Latitude), nameof(Location.Longitude), "HappiestSystem", "HomeSystem", nameof(SystemFaction.MyReputation), "SquadronFaction");
-
-            // augment
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/journal/1").justDoIt();
-        }
-
-        public void onJournalEntry(Game game, SAASignalsFound entry, JObject raw)
-        {
-            if (raw.Value<long>("SystemAddress") != game.systemData?.address || game.journals == null) return;
-
-            // serialize
-            var message = new JObject(raw);
-
-            // trim
-            trim(message, "*_Localised");
-
-            // augment
-            message["StarSystem"] = game.systemData.name;
-            message["StarPos"] = new JArray(game.systemData.starPos);
-            if (game.journals.isGameOdyssey) message["odyssey"] = game.journals.isGameOdyssey;
-            if (game.journals.isGameHorizons) message["horizons"] = game.journals.isGameHorizons;
-
-            upload(message, "https://eddn.edcd.io/schemas/journal/1").justDoIt();
-        }
+        private static Channel<OutboxCommand> createCommandChannel() =>
+            Channel.CreateUnbounded<OutboxCommand>(new UnboundedChannelOptions
+            {
+                SingleReader = true,
+                SingleWriter = false,
+                AllowSynchronousContinuations = false,
+            });
+
+        private abstract record OutboxCommand;
+
+        private sealed record PersistCommand(
+            EddnQueuedMessage message,
+            long expectedConsentGeneration,
+            string eventName,
+            Action? onRejected) : OutboxCommand;
+
+        private sealed record SetEnabledCommand(bool enabled) : OutboxCommand;
+
+        private sealed record FlushCommand(TaskCompletionSource completion) : OutboxCommand;
     }
 
-    class UploadPayloadHeader
+    /// <summary>Small boundary consumed by a single Game-owned EDDN session.</summary>
+    internal interface IEddnSessionSink
     {
-        public string uploaderID;
-        public string softwareName;
-        public string softwareVersion;
-        public string gameVersion;
-        public string gamebuild;
+        bool tryBeginIngestion(out long generation);
 
-        public UploadPayloadHeader(string uploaderID, string gameVersion, string gameBuild)
-        {
-            this.uploaderID = uploaderID;
-            this.gameVersion = gameVersion;
-            this.gamebuild = gameBuild;
+        bool isGenerationCurrent(long generation);
 
-            this.softwareName = "SrvSurvey";
-            this.softwareVersion = Program.releaseVersion;
-        }
+        bool verifyRuntimeAttribution(long expectedGeneration);
+
+        bool tryEnqueue(
+            EddnPreparedMessage prepared,
+            UploadPayloadHeader header,
+            long expectedGeneration,
+            Action? onRejected = null);
     }
 }

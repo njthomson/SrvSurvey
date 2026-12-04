@@ -93,6 +93,11 @@ jobs:
       env:
         Configuration: ${{ matrix.configuration }}
 
+    - name: Run tests
+      run: dotnet test SrvSurvey.Tests/SrvSurvey.Tests.csproj --configuration $env:Configuration -p:Platform=x64 --no-restore --verbosity normal
+      env:
+        Configuration: ${{ matrix.configuration }}
+
     # Create the app package by building and packaging the Windows Application ClickOnce publish profile
     - name: Create ClickOnce package
       run: msbuild SrvSurvey.sln -t:Publish -p:Configuration=$env:Configuration -restore:true -p:PublishProfile=ClickOnceProfile -p:PublishDir=bin/published -p:ApplicationVersion=$env:NBGV_AssemblyFileVersion -p:FileVersion=$env:NBGV_AssemblyFileVersion -p:PackageCertificateThumbprint="" # -p:ManifestKeyFile=$env:SigningCertificate -p:AssemblyOriginatorKeyFile=$env:SigningCertificate -p:PackageCertificatePassword=="${{ secrets.PFX_KEY }}"
