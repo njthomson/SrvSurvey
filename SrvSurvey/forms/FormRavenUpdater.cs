@@ -588,7 +588,7 @@ namespace SrvSurvey.forms
 
             if (sysData.bodies.Count < totalBodyCount && game.systemData != null)
             {
-                Task.Run(() => ColonyData.updateSysBodies(game.systemData).continueOnMain(this, bods =>
+                Task.Run(() => ColonyData.updateSysBodies(game, game.systemData).continueOnMain(this, bods =>
                 {
                     if (bods == null)
                     {

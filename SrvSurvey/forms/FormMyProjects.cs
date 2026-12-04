@@ -35,6 +35,7 @@ namespace SrvSurvey.forms
         {
             btnRefresh.Enabled = false;
             btnSave.Enabled = false;
+            list.Enabled = false;
             PlotBuildCommodities.startPending();
 
             // get hidden IDs first
@@ -45,13 +46,13 @@ namespace SrvSurvey.forms
                 await cmdrColony.fetchLatest().continueOnMain(this, () => setData(buildIDs, cmdrColony.projects));
             else
                 await Game.rcc.getCmdrActive(cmdr).continueOnMain(this, data => setData(buildIDs, data));
-
         }
 
         private void setData(List<string> buildIDs, List<Project> projects)
         {
             btnRefresh.Enabled = false;
             btnSave.Enabled = false;
+            list.Enabled = false;
             try
             {
                 this.hiddenIDs = buildIDs.ToHashSet();

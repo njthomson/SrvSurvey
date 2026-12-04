@@ -242,7 +242,6 @@ namespace SrvSurvey.plotters
 
             var localMarketId = game.lastDocked?.MarketID ?? -1;
             var dockedAtConstructionSite = ColonyData.isConstructionSite(game.lastDocked);
-            var dockedAtSquadFC = game.lastDocked?.StationServices?.Contains("squadronBank") == true;
 
             // calculate header text and needs only when needed
             if (this.headerText == null || this.needs == null || (colonyData.primaryBuildId == null && ((projectNames.Count > 0) == dockedAtConstructionSite)))
@@ -304,8 +303,8 @@ namespace SrvSurvey.plotters
                 tt.newLine(+N.ten, true);
             }
 
-            // show warning if docked at an untracked FC
-            if (game.lastDocked?.StationType == StationType.FleetCarrier && !game.cmdrColony.linkedFCs.ContainsKey(game.lastDocked.MarketID))
+            // show warning if docked at an FC not tracked against any ACTIVE projects
+            if (game.lastDocked?.StationType == StationType.FleetCarrier && !game.cmdrColony.notHiddenProjects.Any(p => p.linkedFC.Any(fc => fc.marketId == game.lastDocked.MarketID)))
             {
                 tt.draw(N.ten, wc + " Untracked Fleet Carrier", C.Colonise.highlight, GameColors.Fonts.gothic_10);
                 tt.newLine(+N.ten, true);
@@ -343,13 +342,14 @@ namespace SrvSurvey.plotters
             }
 
             tt.draw(xNeed, "Need", C.orangeDark, null, true).widestColumn(1, columns);
-            if (showFCs && !Game.settings.buildProjectsInlineSumFC_TEST) tt.draw(xFC, $"{cargoLinkedFCs.Count} FCs", C.orangeDark, null, true).widestColumn(2, columns);
+            if (showFCs && !Game.settings.buildProjectsInlineSumFC_TEST) tt.draw(xFC, "Have", C.orangeDark, null, true).widestColumn(2, columns);
             if (haveAnyCargo) tt.draw(this.width - N.eight, Game.settings.buildProjectsInlineSumFC_TEST ? "Have" : "Ship", C.orangeDark, null, true).widestColumn(3, columns);
             tt.draw(N.ten, "Commodity", C.orangeDark, null).widestColumn(0, columns);
             tt.newLine(true);
 
             // draw cargo needs depending where we are
-            var fcSumTotal = dockedAtConstructionSite || dockedAtSquadFC
+            var inSquadBank = game.lastDocked?.StationServices?.Contains("squadronBank") == true && game.musicTrack == "Squadrons";
+            var fcSumTotal = dockedAtConstructionSite || inSquadBank
                 ? drawNeedsAlpha(g, tt, needs, columns, rightIndent, xNeed, xFC)
                 : drawNeedsGrouped(g, tt, needs, columns, rightIndent, xNeed, xFC);
 
@@ -364,15 +364,18 @@ namespace SrvSurvey.plotters
 
             tt.dty += N.ten;
 
-            // show how many runs remaining
-            var remainingTxt = $"► {sumNeed:N0} remaining";
-            if (game.currentShip.cargoCapacity > 0)
+            // show how many runs remaining (but skip if we have only a single fc_loading project)
+            if (!headerText.EndsWith("(fc_loading)"))
             {
-                var tripsNeeded = Math.Ceiling(sumNeed / (double)game.currentShip.cargoCapacity);
-                remainingTxt += $"  ► {tripsNeeded:N0} trips in this ship";
+                var remainingTxt = $"► {sumNeed:N0} remaining";
+                if (game.currentShip.cargoCapacity > 0)
+                {
+                    var tripsNeeded = Math.Ceiling(sumNeed / (double)game.currentShip.cargoCapacity);
+                    remainingTxt += $"  ► {tripsNeeded:N0} trips in this ship";
+                }
+                tt.draw(N.ten, remainingTxt);
+                tt.newLine(true);
             }
-            tt.draw(N.ten, remainingTxt);
-            tt.newLine(true);
 
             // show relevant FCs
             if (cargoLinkedFCs.Count > 0)
@@ -388,6 +391,37 @@ namespace SrvSurvey.plotters
                 tt.newLine(true);
                 tt.drawWrapped(x, this.width, string.Join("    ", cargoLinkedFCs.Select(fc => fc.name)), C.orangeDark);
                 tt.newLine(true);
+            }
+
+            // show relevant Ships?
+            if (game.cmdrColony.cargoOnShips != null)
+            {
+                var shipCmdrs = new HashSet<string>();
+                var shipCargoSum = 0;
+                foreach (var x in game.cmdrColony.cargoOnShips)
+                {
+                    if (x.cmdr.like(game.cmdrColony.cmdr)) continue;
+
+                    var countRelevantCargo = x.cargo
+                        .Where(c => needs.commodities.ContainsKey(c.Key))
+                        .Sum(c => c.Value);
+                    if (countRelevantCargo > 0)
+                    {
+                        shipCmdrs.Add(x.cmdr);
+                        shipCargoSum += countRelevantCargo;
+                    }
+                }
+                if (shipCargoSum > 0)
+                {
+                    tt.dty += N.four;
+                    tt.draw(N.ten, "► ");
+
+                    var x = tt.dtx;
+                    tt.draw(x, $"Cargo on {shipCmdrs.Count} ship(s): {shipCargoSum:N0}");
+                    tt.newLine(true);
+                    tt.drawWrapped(x, this.width, string.Join("    ", shipCmdrs), C.orangeDark);
+                    tt.newLine(true);
+                }
             }
 
             // show footer if we are actively updating against the service
@@ -470,12 +504,20 @@ namespace SrvSurvey.plotters
                 }
 
                 // (skip FC numbers if sharing 2nd column and we already rendered there)
-                var fcHasEnough = false;
+                var haveEnough = shipHasEnough;
                 if (xFC > 0 && Game.settings.buildProjectsShowSumFC_TEST && (!Game.settings.buildProjectsInlineSumFC_TEST || cargoCount == 0))
                 {
                     // show amount on all FCs in same column?
                     var fcAmount = this.sumCargoLinkedFCs.GetValueOrDefault(name);
                     fcSumTotal += Math.Min(needCount, fcAmount);
+
+                    // get cargo known on ships, excluding ourselves, then append to fcAmount
+                    var amountOnShips = game.cmdrColony.cargoOnShips?.Sum(x => x.cmdr.like(game.cmdrColony.cmdr) ? 0 : x.cargo.GetValueOrDefault(name)) ?? 0;
+                    fcAmount += amountOnShips;
+
+                    if (fcAmount + cargoCount >= needCount)
+                        haveEnough = true;
+
                     if (fcAmount >= 0)
                     {
                         if (Game.settings.buildProjectsShowSumFCDelta_TEST)
@@ -500,7 +542,6 @@ namespace SrvSurvey.plotters
                             var diff = fcAmount;
                             var diffTxt = diff.ToString("N0");
                             var cc = fcAmount >= needCount ? C.Colonise.surplus : C.Colonise.deficit;
-                            fcHasEnough = fcAmount >= needCount;
 
                             // if sharing a column ... make FC counts darker
                             if (Game.settings.buildProjectsInlineSumFC_TEST)
@@ -521,7 +562,7 @@ namespace SrvSurvey.plotters
 
                 if (isPending)
                     tt.draw(N.two, "►", C.cyan, ff);
-                else if (shipHasEnough || fcHasEnough)
+                else if (haveEnough)
                     tt.draw(N.two, Program.isLinux ? "✓" : "✔️", shipHasEnough ? C.Colonise.surplus : C.greenDark, ff);
 
                 // draw assigned pin behind the need number
@@ -599,6 +640,10 @@ namespace SrvSurvey.plotters
                     if (fcAmount >= 0)
                         fcSumTotal += Math.Min(needCount, fcAmount);
 
+                    // get cargo known on ships, excluding ourselves, then append to fcAmount
+                    var amountOnShips = game.cmdrColony.cargoOnShips?.Sum(x => x.cmdr.like(game.cmdrColony.cmdr) ? 0 : x.cargo.GetValueOrDefault(name)) ?? 0;
+                    fcAmount += amountOnShips;
+
                     if (collapseGroup) continue;
 
                     if (flip) g.FillRectangle(brushBackgroundStripe, N.four, tt.dty - N.one, this.width - N.eight, szBigNumbers.Height + N.one);
@@ -633,7 +678,6 @@ namespace SrvSurvey.plotters
                     else if (cargoCount == needCount)
                     {
                         col = C.Colonise.surplus;
-                        haveEnough = true;
                     }
                     else if (isDocked && localMarketValid && localMarketItems.Count > 0 && !inLocalMarket)
                     {
@@ -703,10 +747,7 @@ namespace SrvSurvey.plotters
                                 // if sharing a column ... make FC counts darker
                                 var cc = Game.settings.buildProjectsInlineSumFC_TEST ? C.Colonise.deficitDark : C.Colonise.deficit;
                                 if (fcAmount >= needCount)
-                                {
                                     cc = Game.settings.buildProjectsInlineSumFC_TEST ? C.Colonise.surplusDark : C.Colonise.surplus;
-                                    haveEnough = true;
-                                }
 
                                 if (fcAmount == 0) cc = C.Colonise.deficitDark;
 
@@ -714,12 +755,11 @@ namespace SrvSurvey.plotters
                                 tt.draw(xFC, txt, cc, ff, true)
                                     .widestColumn(2, columns);
                             }
-
-                            // keep the green check if we have enough on our ship and FCs
-                            if (fcAmount + cargoCount >= needCount)
-                                haveEnough = true;
                         }
                     }
+                    // keep the green check if we have enough on our ship and FCs
+                    if (fcAmount + cargoCount >= needCount)
+                        haveEnough = true;
 
                     // draw assigned pin behind the need number
                     if (needs.assignedMe.Contains(name))

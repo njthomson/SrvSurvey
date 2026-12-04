@@ -100,6 +100,9 @@ namespace SrvSurvey.game
                         this.projects[idx] = freshProject;
                 }
 
+                // fetch cargo on other ships
+                this.onShipTimer(null);
+
                 // request data for all cmdr linked FCs
                 var allFCs = await Game.rcc.getAllCmdrFCs(this.cmdr)!;
                 this.linkedFCs = allFCs.ToDictionary(fc => fc.marketId, fc => fc);
@@ -566,10 +569,10 @@ namespace SrvSurvey.game
             return fc;
         }
 
-        public static async Task<List<Bod>?> updateSysBodies(SystemData sys)
+        public static async Task<List<Bod>?> updateSysBodies(Game game, SystemData sys)
         {
             Game.log($"Colony.updateSysBodies: {sys.ToString()} ({sys.fssAllBodies})");
-            if (sys?.fssAllBodies != true || Game.activeGame?.journals == null) return null;
+            if (sys?.fssAllBodies != true || game.journals == null) return null;
 
             var bods = new List<Bod>();
             var pendingBodyScans = new HashSet<string>();
@@ -652,7 +655,7 @@ namespace SrvSurvey.game
             if (pendingBodyScans.Count > 0)
             {
                 var countJournals = 0;
-                Game.activeGame.journals.walkDeep(true, entry =>
+                game.journals.walkDeep(true, entry =>
                 {
                     var scan = entry as Scan;
                     if (scan == null) return false;
@@ -851,5 +854,83 @@ namespace SrvSurvey.game
                 lastCompletedBuildId = null;
             }
         }
+
+        #region ship watching
+
+        /// <summary> How long to keep checking ship cargo after conditions no longer support it </summary>
+        private static TimeSpan shipCheckingDuration = TimeSpan.FromMinutes(5);
+
+        [JsonIgnore] private System.Threading.Timer? shipTimer;
+        [JsonIgnore] private DateTime checkShipsUntil;
+        [JsonIgnore] public List<CmdrShip>? cargoOnShips { get; private set; }
+
+        /// <summary> Returns True if Cmdr is in a place where we should be tracking ship cargo </summary>
+        public bool shouldWatchShips(Game game)
+        {
+            // only if colonisation features are enabled
+            if (game == null || !Game.settings.buildProjects_TEST) return false;
+
+            // if we are in a system with an active project
+            if (this.notHiddenProjects.Any(p => p.systemAddress == game.systemData?.address))
+            {
+                checkShipsUntil = DateTime.Now.Add(shipCheckingDuration);
+                return true;
+            }
+
+            // if we are in a system with any FC linked to an active project
+            var activeFCs = this.notHiddenProjects.SelectMany(p => p.linkedFC);
+            if (activeFCs.Any(fc => fc.id64 == game.systemData?.address))
+            {
+                checkShipsUntil = DateTime.Now.Add(shipCheckingDuration);
+                return true;
+            }
+
+            // otherwise, keep watching if we're within the time window
+            return checkShipsUntil > DateTime.Now;
+        }
+
+        public void startShipWatching()
+        {
+            checkShipsUntil = DateTime.Now.Add(shipCheckingDuration);
+            if (shipTimer == null)
+            {
+                Game.log($"Start watching ship cargos...");
+                shipTimer = new System.Threading.Timer(this.onShipTimer, null, 100, 30 * 1000); // fire every 30 seconds
+            }
+        }
+
+        public void stopShipWatching()
+        {
+            Game.log($"Stop watching ship cargos");
+            shipTimer?.Dispose();
+            shipTimer = null;
+            cargoOnShips = null;
+            checkShipsUntil = default;
+        }
+
+        private void onShipTimer(object? state)
+        {
+            var game = Game.activeGame;
+            if (game == null || !shouldWatchShips(game))
+            {
+                stopShipWatching();
+                return;
+            }
+
+            var buildIDs = this.notHiddenProjects.Select(p => p.buildId).ToHashSet().ToArray();
+            Game.log($"Fetching ship cargos until: {checkShipsUntil}");
+
+            // fetch and keep a reference to what cargo is on what ships
+            Game.rcc.getShipCargo(fid, buildIDs).ContinueWith(response =>
+            {
+                if (response.IsCompletedSuccessfully)
+                {
+                    this.cargoOnShips = response.Result;
+                    PlotBase2.invalidate(nameof(PlotBuildCommodities));
+                }
+            });
+        }
+
+        #endregion
     }
 }

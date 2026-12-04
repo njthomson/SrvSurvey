@@ -1829,7 +1829,7 @@ namespace SrvSurvey
 
             if (game?.systemData == null) return;
             btnColonize.Enabled = false;
-            Task.Run(() => ColonyData.updateSysBodies(game.systemData).continueOnMain(this, bods =>
+            Task.Run(() => ColonyData.updateSysBodies(game, game.systemData).continueOnMain(this, bods =>
             {
                 var success = bods != null;
                 btnColonize.Enabled = true;

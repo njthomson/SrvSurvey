@@ -510,6 +510,27 @@ class RavenColonial
             Game.log($"RCC.publishCurrentShip: HTTP:{(int)response.StatusCode}({response.StatusCode}): failed: {json2}");
     }
 
+    public async Task<List<CmdrShip>?> getShipCargo(string fid, string[] buildIDs)
+    {
+        Game.log($"RCC.getShipCargo: {string.Join(", ", buildIDs)}");
+
+        var json1 = JsonConvert.SerializeObject(buildIDs);
+        var body = new StringContent(json1, Encoding.Default, "application/json");
+        body.Headers.addIf("rcc-key", this.getApiKey(fid));
+
+        var response = await RavenColonial.client.PostAsync($"{svcUri}/api/project/ships", body);
+        var json2 = await response.Content.ReadAsStringAsync();
+
+        if (!response.IsSuccessStatusCode)
+        {
+            Game.log($"getShipCargo: failed: HTTP:{(int)response.StatusCode}({response.StatusCode}): {json2}");
+            return null;
+        }
+
+        var data = JsonConvert.DeserializeObject<List<CmdrShip>>(json2);
+        return data;
+    }
+
     public async Task uploadGGG(string cmdr, string tag, double[] starPos, string json)
     {
         var json1 = JsonConvert.SerializeObject(new JObject()
@@ -856,6 +877,10 @@ public class ProjectFC
     public string name;
     public string displayName;
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public string? systemName;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public long id64;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.Ignore)]
     public HashSet<string> assign = new();
 }
 
@@ -1176,4 +1201,14 @@ public class PatchFC
         public int total;
         public int outstanding;
     }
+}
+
+public class CmdrShip
+{
+    public required string cmdr;
+    public required string name; // or ident
+    public required string type;
+    public DateTimeOffset? time;
+    public required int maxCargo;
+    public required Dictionary<string, int> cargo;
 }

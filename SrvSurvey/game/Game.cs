@@ -789,6 +789,9 @@ namespace SrvSurvey.game
                 this.cargoFile.Inventory.Clear();
             }
 
+            if (this.cmdrColony != null && this.cmdrColony.shouldWatchShips(this))
+                this.cmdrColony.startShipWatching();
+
             log($"Game.initializeFromJournal: END Commander:{this.Commander}, starSystem:{cmdr?.currentSystem}, systemLocation:{cmdr?.lastSystemLocation}, systemBody:{this.systemBody}, journals.Count:{journals.Count}");
             this.initialized = Game.activeGame == this && this.Commander != null;
             this.checkModeChange();
@@ -2265,6 +2268,9 @@ namespace SrvSurvey.game
 
             if (Game.settings.useExternalData)
                 this.fetchSystemData(entry.StarSystem, entry.SystemAddress);
+
+            if (this.cmdrColony.shouldWatchShips(this))
+                this.cmdrColony.startShipWatching();
         }
 
         public void setLocations(ApproachBody entry)
@@ -2386,6 +2392,9 @@ namespace SrvSurvey.game
 
             if (Game.settings.useExternalData)
                 this.fetchSystemData(entry.StarSystem, entry.SystemAddress);
+
+            if (this.cmdrColony.shouldWatchShips(this)) 
+                this.cmdrColony.startShipWatching();
         }
 
         private decimal findLastRadius(string bodyName)
@@ -2929,6 +2938,9 @@ namespace SrvSurvey.game
 
                 PlotBase2.invalidate(nameof(PlotStationInfo));
             }
+
+            if (this.cmdrColony.shouldWatchShips(this))
+                this.cmdrColony.startShipWatching();
 
             // stop here if we're not at an Odyssey settlement
             if (entry.StationType != StationType.OnFootSettlement || this.systemData == null || ColonyData.isConstructionSite(entry)) return;
