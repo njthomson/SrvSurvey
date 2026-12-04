@@ -161,6 +161,9 @@ namespace SrvSurvey.forms
             createProject();
         }
 
+        /// <summary> Optional local hook, compiled away when no implementation exists </summary>
+        partial void onProjectCreating(ProjectCreate project, Docked lastDocked, ColonisationConstructionDepot depot);
+
         private void createProject()
         {
             var lastDocked = game.lastDocked;
@@ -207,6 +210,7 @@ namespace SrvSurvey.forms
                     var needed = lastDepot.ResourcesRequired.ToDictionary(r => r.Name.Substring(1).Replace("_name;", ""), r => r.RequiredAmount - r.ProvidedAmount);
                     createProject.commodities = needed;
                     createProject.maxNeed = lastDepot.ResourcesRequired.Sum(r => r.RequiredAmount);
+                    onProjectCreating(createProject, lastDocked, lastDepot);
                 }
 
                 Game.log($"Creating: '{createProject.buildName}' in '{createProject.systemName}' ({createProject.systemAddress}/{createProject.marketId})");
