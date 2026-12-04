@@ -622,12 +622,15 @@ namespace SrvSurvey.game
 
                 // Capture the session-owned EDDN identity from the journal metadata.
                 var fileheader = journals!.fileheader;
-                var eddnGameVersion = !string.IsNullOrWhiteSpace(fileheader?.gameversion)
-                    ? fileheader.gameversion
-                    : loadEntry.gameversion;
-                var eddnGameBuild = !string.IsNullOrWhiteSpace(fileheader?.build)
-                    ? fileheader.build
-                    : loadEntry.build;
+                var hasLoadVersion = !string.IsNullOrWhiteSpace(loadEntry.gameversion);
+                var eddnGameVersion = hasLoadVersion
+                    ? loadEntry.gameversion
+                    : fileheader?.gameversion;
+                var eddnGameBuild = !string.IsNullOrWhiteSpace(loadEntry.build)
+                    ? loadEntry.build
+                    : (!hasLoadVersion || string.Equals(loadEntry.gameversion, fileheader?.gameversion, StringComparison.Ordinal)
+                        ? fileheader?.build
+                        : null);
                 eddnHeader = new UploadPayloadHeader(
                     loadEntry.Commander,
                     eddnGameVersion,
@@ -806,11 +809,6 @@ namespace SrvSurvey.game
 
             if (eddnHeader != null && Main.form?.eddn != null)
             {
-                var initialBodyType = this.systemBody?.type is SystemBodyType.Giant
-                    or SystemBodyType.SolidBody
-                    or SystemBodyType.LandableBody
-                    ? "Planet"
-                    : null;
                 this.eddnSession = new EddnSessionPublisher(
                     Main.form.eddn,
                     eddnHeader,
@@ -826,8 +824,7 @@ namespace SrvSurvey.game
                     loadEntry!.Horizons,
                     loadEntry.Odyssey,
                     this.systemBody?.name,
-                    this.systemBody?.id,
-                    initialBodyType);
+                    this.systemBody?.id);
             }
 
             log($"Game.initializeFromJournal: END Commander:{this.Commander}, starSystem:{cmdr?.currentSystem}, systemLocation:{cmdr?.lastSystemLocation}, systemBody:{this.systemBody}, journals.Count:{journals.Count}");

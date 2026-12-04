@@ -38,8 +38,8 @@ namespace SrvSurvey.net
         private readonly Lock companionSync = new();
         private readonly IEddnSessionSink sink;
         private readonly string commanderName;
-        private readonly UploadPayloadHeader header;
-        private readonly bool isLegacyClient;
+        private UploadPayloadHeader header;
+        private bool isLegacyClient;
         private readonly string journalFolder;
         private readonly Action<string> log;
         private readonly Func<string, JObject, CancellationToken, Task<EddnCompanionReadResult>> companionReader;
@@ -55,7 +55,6 @@ namespace SrvSurvey.net
         private bool? odyssey;
         private string? trackedBodyName;
         private int? trackedBodyId;
-        private string? trackedBodyType;
         private bool isCrewMember;
         private volatile bool accepting = true;
         private volatile bool disposed;
@@ -70,7 +69,6 @@ namespace SrvSurvey.net
             bool? initialOdyssey = null,
             string? initialBodyName = null,
             int? initialBodyId = null,
-            string? initialBodyType = null,
             Action<string>? log = null,
             Func<string, JObject, CancellationToken, Task<EddnCompanionReadResult>>? companionReader = null)
         {
@@ -93,7 +91,6 @@ namespace SrvSurvey.net
             {
                 trackedBodyName = initialBodyName;
                 trackedBodyId = initialBodyId;
-                trackedBodyType = initialBodyType;
             }
 
             this.log = log ?? (message => Game.log(message));
@@ -121,86 +118,132 @@ namespace SrvSurvey.net
             var eventName = raw.Value<string>("event");
             if (string.IsNullOrWhiteSpace(eventName)) return;
 
-            if (eventName is "Fileheader" or "LoadGame")
-            {
-                var eventVersion = raw.Value<string>("gameversion");
-                var eventBuild = raw.Value<string>("build");
-                if (EddnTransport.isBetaOrAlphaGameClient(
-                        eventVersion ?? header.gameversion,
-                        eventBuild ?? header.gamebuild))
-                {
-                    stopSession(
-                        $"EDDN stopped session '{commanderName}' after {eventName} reported a beta/alpha Elite client.");
-                    return;
-                }
-            }
-
-            if (eventName == "LoadGame")
-            {
-                var eventCommander = raw.Value<string>("Commander")?.Trim();
-                if (!string.IsNullOrWhiteSpace(eventCommander)
-                    && !eventCommander.Equals(commanderName, StringComparison.OrdinalIgnoreCase))
-                {
-                    stopSession(
-                        $"EDDN stopped session '{commanderName}' after LoadGame identified Commander '{eventCommander}'; "
-                        + "a new Game session must capture the new Commander before uploads resume.");
-                    return;
-                }
-            }
-
             SignalBatch? batch = null;
-            EddnMessageContext context;
-            bool suppressForCrew;
-            CancellationToken sessionToken;
+            EddnMessageContext context = null!;
+            UploadPayloadHeader eventHeader = null!;
+            bool suppressForCrew = false;
+            bool resetCompanions = false;
+            CancellationToken sessionToken = CancellationToken.None;
+            string? stopReason = null;
             lock (sync)
             {
                 if (disposed || !accepting) return;
 
-                var eventTimestamp = EddnMessageSanitizer.getEventTimestamp(raw);
-                var eventLocation = EddnMessageSanitizer.getLocation(raw);
-                if (eventName != "FSSSignalDiscovered" && pendingSignals.Count > 0)
-                    batch = takeOrResolveSignalBatchLocked(eventLocation);
-
-                if (eventLocation != null)
+                UploadPayloadHeader? updatedHeader = null;
+                if (eventName is "Fileheader" or "LoadGame")
                 {
-                    if (location?.systemAddress != eventLocation.systemAddress
-                        || location.systemName != eventLocation.systemName)
+                    if (eventName == "LoadGame")
                     {
-                        systemEnteredAt = eventTimestamp;
+                        var eventCommander = raw.Value<string>("Commander")?.Trim();
+                        if (!string.IsNullOrWhiteSpace(eventCommander)
+                            && !eventCommander.Equals(commanderName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            stopReason =
+                                $"EDDN stopped session '{commanderName}' after LoadGame identified Commander '{eventCommander}'; "
+                                + "a new Game session must capture the new Commander before uploads resume.";
+                        }
                     }
 
-                    location = eventLocation;
-                    clearTrackedBodyLocked();
+                    if (stopReason == null)
+                    {
+                        updatedHeader = resolveUpdatedHeaderLocked(eventName, raw);
+                        if (EddnTransport.isBetaOrAlphaGameClient(
+                            updatedHeader.gameversion,
+                            updatedHeader.gamebuild))
+                        {
+                            stopReason =
+                                $"EDDN stopped session '{commanderName}' after {eventName} reported a beta/alpha Elite client.";
+                        }
+                    }
                 }
 
-                updateBodyContextLocked(raw);
-                updateExpansionFlagsLocked(raw);
+                if (stopReason == null)
+                {
+                    var eventTimestamp = EddnMessageSanitizer.getEventTimestamp(raw);
+                    var eventLocation = EddnMessageSanitizer.getLocation(raw);
+                    if (eventName != "FSSSignalDiscovered" && pendingSignals.Count > 0)
+                        batch = takeOrResolveSignalBatchLocked(eventLocation);
 
-                if (eventName == "JoinACrew") isCrewMember = true;
-                if (eventName is "QuitACrew" or "LoadGame") isCrewMember = false;
-                suppressForCrew = isCrewMember;
+                    if (updatedHeader != null)
+                    {
+                        var versionChanged = !string.Equals(
+                            header.gameversion,
+                            updatedHeader.gameversion,
+                            StringComparison.Ordinal);
+                        header = updatedHeader;
+                        isLegacyClient = EddnTransport.isLegacyGameClient(header.gameversion);
 
-                var statusBodyName = isStatusBodyCurrentLocked(status, eventTimestamp)
-                    ? status?.bodyName
-                    : null;
-                context = new EddnMessageContext(
-                    location,
-                    horizons,
-                    odyssey,
-                    statusBodyName,
-                    trackedBodyName,
-                    trackedBodyId,
-                    trackedBodyType,
-                    status,
-                    isLegacyClient);
-                sessionToken = disposal.Token;
+                        if (eventName == "Fileheader"
+                            && (versionChanged || raw.Value<int?>("part") is not > 1))
+                        {
+                            resetCompanions = true;
+                            clearSignalsLocked();
+                            stationSignatures.Clear();
+                            location = null;
+                            systemEnteredAt = null;
+                            clearTrackedBodyLocked();
+                            isCrewMember = false;
+                            horizons = null;
+                            odyssey = null;
+                        }
+                        else if (versionChanged)
+                        {
+                            resetCompanions = true;
+                            clearSignalsLocked();
+                            stationSignatures.Clear();
+                        }
+                    }
+
+                    if (eventLocation != null)
+                    {
+                        if (location?.systemAddress != eventLocation.systemAddress
+                            || location.systemName != eventLocation.systemName)
+                        {
+                            systemEnteredAt = eventTimestamp;
+                        }
+
+                        location = eventLocation;
+                        clearTrackedBodyLocked();
+                    }
+
+                    updateBodyContextLocked(raw);
+                    updateExpansionFlagsLocked(raw);
+
+                    if (eventName == "JoinACrew") isCrewMember = true;
+                    if (eventName is "QuitACrew" or "LoadGame") isCrewMember = false;
+                    suppressForCrew = isCrewMember;
+
+                    var statusBodyName = isStatusBodyCurrentLocked(status, eventTimestamp)
+                        ? status?.bodyName
+                        : null;
+                    context = new EddnMessageContext(
+                        location,
+                        horizons,
+                        odyssey,
+                        statusBodyName,
+                        trackedBodyName,
+                        trackedBodyId,
+                        status,
+                        isLegacyClient);
+                    eventHeader = header;
+                    sessionToken = disposal.Token;
+                }
             }
+
+            if (stopReason != null)
+            {
+                stopSession(stopReason);
+                return;
+            }
+
+            if (resetCompanions)
+                cancelPendingCompanionReads();
 
             if (batch != null) publishSignalBatch(batch, sessionToken);
 
             if (eventName == "FSSSignalDiscovered")
             {
-                collectSignal(raw, context, suppressForCrew, sessionToken);
+                collectSignal(raw, context, eventHeader, suppressForCrew, sessionToken);
                 return;
             }
 
@@ -216,7 +259,7 @@ namespace SrvSurvey.net
 
             if (EddnMessageSanitizer.isCompanionEvent(eventName))
             {
-                startCompanionRead(new JObject(raw), context, generation);
+                startCompanionRead(new JObject(raw), context, eventHeader, generation);
                 return;
             }
 
@@ -233,7 +276,7 @@ namespace SrvSurvey.net
                 out var prepared,
                 out var reason))
             {
-                if (!tryEnqueue(prepared!, generation, sessionToken)
+                if (!tryEnqueue(prepared!, eventHeader, generation, sessionToken)
                     && sink.isGenerationCurrent(generation))
                 {
                     writeLog($"EDDN could not queue {prepared!.eventName} for upload.");
@@ -256,6 +299,7 @@ namespace SrvSurvey.net
         private void startCompanionRead(
             JObject journalEvent,
             EddnMessageContext context,
+            UploadPayloadHeader eventHeader,
             long generation)
         {
             lock (companionSync)
@@ -266,7 +310,7 @@ namespace SrvSurvey.net
                     companionActivity.Token);
                 // Dispatch off the journal callback thread so even File.Exists / FileStream open never block UI.
                 var task = Task.Run(
-                    () => processCompanionFile(journalEvent, context, generation, linked),
+                    () => processCompanionFile(journalEvent, context, eventHeader, generation, linked),
                     CancellationToken.None);
                 if (!task.IsCompleted)
                 {
@@ -292,6 +336,7 @@ namespace SrvSurvey.net
         private void collectSignal(
             JObject raw,
             EddnMessageContext context,
+            UploadPayloadHeader eventHeader,
             bool suppressForCrew,
             CancellationToken sessionToken)
         {
@@ -329,6 +374,8 @@ namespace SrvSurvey.net
                         matchingLocation,
                         context.horizons,
                         context.odyssey,
+                        context.isLegacy,
+                        eventHeader,
                         generation);
                 }
 
@@ -351,7 +398,7 @@ namespace SrvSurvey.net
                 batch.context.isOdyssey,
                 out var prepared,
                 out var reason,
-                isLegacyClient))
+                batch.context.isLegacy))
             {
                 if (reason != "no public signals remained after filtering")
                     writeLog($"EDDN skipped FSSSignalDiscovered batch: {reason}");
@@ -360,6 +407,7 @@ namespace SrvSurvey.net
 
             if (!tryEnqueue(
                 prepared!,
+                batch.context.header,
                 batch.context.generation,
                 cancellationToken,
                 allowDisposedBatch: allowDisposedBatch)
@@ -372,6 +420,7 @@ namespace SrvSurvey.net
         private async Task processCompanionFile(
             JObject journalEvent,
             EddnMessageContext context,
+            UploadPayloadHeader eventHeader,
             long generation,
             CancellationTokenSource linked)
         {
@@ -412,6 +461,7 @@ namespace SrvSurvey.net
 
                 var queued = tryEnqueue(
                     prepared!,
+                    eventHeader,
                     generation,
                     cancellationToken,
                     onRejected: () => releaseSignature(signature));
@@ -438,17 +488,49 @@ namespace SrvSurvey.net
             }
         }
 
-        private void updateExpansionFlagsLocked(JObject raw)
+        private UploadPayloadHeader resolveUpdatedHeaderLocked(string eventName, JObject raw)
         {
-            var eventName = raw.Value<string>("event");
+            var eventVersion = raw.Value<string>("gameversion");
+            var eventBuild = raw.Value<string>("build");
+            string nextVersion;
+            string nextBuild;
             if (eventName == "Fileheader")
             {
-                horizons = null;
-                odyssey = null;
-                return;
+                nextVersion = eventVersion ?? string.Empty;
+                nextBuild = eventBuild ?? string.Empty;
+            }
+            else if (!string.IsNullOrWhiteSpace(eventVersion))
+            {
+                nextVersion = eventVersion;
+                nextBuild = !string.IsNullOrWhiteSpace(eventBuild)
+                    ? eventBuild
+                    : string.Equals(eventVersion, header.gameversion, StringComparison.Ordinal)
+                        ? header.gamebuild
+                        : string.Empty;
+            }
+            else
+            {
+                nextVersion = header.gameversion;
+                nextBuild = !string.IsNullOrWhiteSpace(eventBuild)
+                    ? eventBuild
+                    : header.gamebuild;
             }
 
-            if (eventName != "LoadGame") return;
+            if (string.Equals(nextVersion, header.gameversion, StringComparison.Ordinal)
+                && string.Equals(nextBuild, header.gamebuild, StringComparison.Ordinal))
+            {
+                return header;
+            }
+
+            var updated = header.clone();
+            updated.gameversion = nextVersion;
+            updated.gamebuild = nextBuild;
+            return updated;
+        }
+
+        private void updateExpansionFlagsLocked(JObject raw)
+        {
+            if (raw.Value<string>("event") != "LoadGame") return;
 
             horizons = raw.Value<bool?>("Horizons");
             odyssey = raw.Value<bool?>("Odyssey");
@@ -471,7 +553,6 @@ namespace SrvSurvey.net
                 {
                     trackedBodyName = bodyName;
                     trackedBodyId = bodyId;
-                    trackedBodyType = raw.Value<string>("BodyType") ?? "Planet";
                 }
             }
         }
@@ -480,7 +561,6 @@ namespace SrvSurvey.net
         {
             trackedBodyName = null;
             trackedBodyId = null;
-            trackedBodyType = null;
         }
 
         private bool isStatusBodyCurrentLocked(
@@ -567,6 +647,7 @@ namespace SrvSurvey.net
 
         private bool tryEnqueue(
             EddnPreparedMessage prepared,
+            UploadPayloadHeader messageHeader,
             long generation,
             CancellationToken cancellationToken,
             bool allowDisposedBatch = false,
@@ -582,7 +663,7 @@ namespace SrvSurvey.net
                         return false;
                 }
 
-                return sink.tryEnqueue(prepared, header, generation, onRejected);
+                return sink.tryEnqueue(prepared, messageHeader, generation, onRejected);
             }
         }
 
@@ -627,6 +708,21 @@ namespace SrvSurvey.net
         {
             pendingSignals.Clear();
             pendingSignalContext = null;
+        }
+
+        private void cancelPendingCompanionReads()
+        {
+            CancellationTokenSource? previousActivity = null;
+            lock (companionSync)
+            {
+                if (!disposed && accepting)
+                {
+                    previousActivity = companionActivity;
+                    companionActivity = new CancellationTokenSource();
+                }
+            }
+
+            cancelAndDispose(previousActivity);
         }
 
         private void stopSession(string logMessage)
@@ -747,6 +843,8 @@ namespace SrvSurvey.net
             EddnLocationContext? location,
             bool? isHorizons,
             bool? isOdyssey,
+            bool isLegacy,
+            UploadPayloadHeader header,
             long generation);
 
         private sealed record SignalBatch(

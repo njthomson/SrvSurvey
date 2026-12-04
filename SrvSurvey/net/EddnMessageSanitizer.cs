@@ -24,7 +24,6 @@ namespace SrvSurvey.net
         string? statusBodyName = null,
         string? trackedBodyName = null,
         int? trackedBodyId = null,
-        string? trackedBodyType = null,
         EddnStatusSnapshot? status = null,
         bool isLegacy = false);
 
@@ -521,14 +520,6 @@ namespace SrvSurvey.net
             remove(message, journalDisallowedKeys);
             removeFactionPersonalData(message);
             sanitizeToken(message, stripPersonalData: true);
-            if (eventName == "Docked"
-                && !message.ContainsKey("Body")
-                && context.trackedBodyType == "Planet"
-                && !string.IsNullOrWhiteSpace(context.trackedBodyName))
-            {
-                message["Body"] = context.trackedBodyName;
-                message["BodyType"] = "Planet";
-            }
 
             if (!hasValue(message, "StarSystem"))
                 message["StarSystem"] = context.location!.systemName;

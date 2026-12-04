@@ -135,7 +135,7 @@ public sealed class EddnSessionPublisherTests
     }
 
     [Fact]
-    public void LeavingABodyClearsTrackedPlanetBeforeCarrierDocking()
+    public void DockedDoesNotAddBodyFieldsEvenWhenApproachingAPlanetAndLeaveBodyClearsTrackedBody()
     {
         var sink = new RecordingSink();
         using var session = createSession(sink, "Commander A", location("System A", 123));
@@ -146,17 +146,162 @@ public sealed class EddnSessionPublisherTests
             """));
         session.onJournalEntry(JObject.Parse(
             """
-            {"timestamp":"2026-11-10T12:00:02Z","event":"LeaveBody","Body":"System A 1","BodyID":4}
+            {"timestamp":"2026-11-10T12:00:02Z","event":"Docked","StarSystem":"System A","SystemAddress":123,"MarketID":128000111,"StationName":"Test Port","StationType":"Coriolis"}
             """));
         session.onJournalEntry(JObject.Parse(
             """
-            {"timestamp":"2026-11-10T12:00:03Z","event":"Docked","StarSystem":"System A","SystemAddress":123,"MarketID":128000111,"StationName":"Test Carrier","StationType":"FleetCarrier"}
+            {"timestamp":"2026-11-10T12:00:03Z","event":"LeaveBody","Body":"System A 1","BodyID":4}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:04Z","event":"CodexEntry","System":"System A","SystemAddress":123,"EntryID":10,"Name":"$Codex_Entry_Name;","Region":"$Codex_RegionName_18;","Category":"$Codex_Category_Biology;"}
             """));
 
-        var docked = Assert.Single(sink.messages).prepared.message;
-        Assert.Equal("Test Carrier", docked.Value<string>("StationName"));
+        Assert.Equal(2, sink.messages.Count);
+        var docked = sink.messages[0].prepared.message;
+        Assert.Equal("Test Port", docked.Value<string>("StationName"));
         Assert.Null(docked["Body"]);
         Assert.Null(docked["BodyType"]);
+
+        var codex = sink.messages[1].prepared.message;
+        Assert.Null(codex["BodyName"]);
+        Assert.Null(codex["BodyID"]);
+    }
+
+    [Fact]
+    public async Task FileheaderAndLoadGameRefreshGameVersionBuildAndFlagsWithoutLeakingPriorFileState()
+    {
+        var sink = new RecordingSink();
+        using var session = new EddnSessionPublisher(
+            sink,
+            new UploadPayloadHeader("Commander A", "4.0.0.1809", "r305363/r0 ", "2.0.95.0"),
+            Path.GetTempPath(),
+            location("Old System", 111),
+            initialHorizons: true,
+            initialOdyssey: true,
+            log: _ => { },
+            companionReader: (_, _, _) => Task.FromResult(new EddnCompanionReadResult(
+                JObject.Parse(
+                    """
+                    {"timestamp":"2026-11-08T12:00:10Z","event":"Outfitting","MarketID":3228342528,"StationName":"New Port","StarSystem":"New System","Horizons":true,"Items":[{"Name":"hpt_beamlaser_fixed_small"}]}
+                    """),
+                null)));
+
+        // Signal collected under the old 2024 version must flush with that old version when Fileheader arrives.
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2024-10-08T12:00:00Z","event":"FSSSignalDiscovered","SystemAddress":111,"SignalName":"Old Signal","SignalType":"FleetCarrier"}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-08T12:00:00Z","event":"Fileheader","part":1,"Odyssey":true,"gameversion":"4.4.2.1","build":"r335000/r0 "}
+            """));
+
+        // Before LoadGame, expansion flags are unknown: omit them rather than sending false, and skip journal/1.
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-08T12:00:01Z","event":"DockingGranted","MarketID":3228342528,"StationName":"New Port","LandingPad":1}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-08T12:00:02Z","event":"Location","StarSystem":"New System","SystemAddress":222,"StarPos":[4,5,6]}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-08T12:00:03Z","event":"Outfitting","MarketID":3228342528}
+            """));
+        await session.waitForCompanionReadsAsync().WaitAsync(TimeSpan.FromSeconds(2), ct);
+
+        // LoadGame establishes the new session's flags and version.
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-08T12:00:04Z","event":"LoadGame","Commander":"Commander A","Horizons":true,"Odyssey":true,"gameversion":"4.4.2.1","build":"r335000/r0 "}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-08T12:00:05Z","event":"Location","StarSystem":"New System","SystemAddress":222,"StarPos":[4,5,6]}
+            """));
+        // Continuation Fileheader (part: 2, same gameversion) preserves active flags and location.
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-08T12:00:06Z","event":"Fileheader","part":2,"Odyssey":true,"gameversion":"4.4.2.1","build":"r335000/r0 "}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-08T12:00:07Z","event":"Docked","StarSystem":"New System","SystemAddress":222,"MarketID":3228342528,"StationName":"New Port"}
+            """));
+
+        // LoadGame changing gameversion without build must not retain the old build, and legacy version omits odyssey.
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-08T12:00:08Z","event":"LoadGame","Commander":"Commander A","Horizons":true,"Odyssey":false,"gameversion":"3.8.0.2100"}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-08T12:00:09Z","event":"FSDJump","StarSystem":"Legacy System","SystemAddress":333,"StarPos":[7,8,9]}
+            """));
+
+        Assert.Equal(6, sink.messages.Count);
+
+        // 0: Flushed signal batch keeps the old 4.0.0.1809 header.
+        Assert.Equal("FSSSignalDiscovered", sink.messages[0].prepared.eventName);
+        Assert.Equal("4.0.0.1809", sink.messages[0].header.gameversion);
+        Assert.Equal("r305363/r0 ", sink.messages[0].header.gamebuild);
+
+        // 1: DockingGranted after Fileheader but before LoadGame uses 4.4.2.1 and omits unknown flags.
+        Assert.Equal("DockingGranted", sink.messages[1].prepared.eventName);
+        Assert.Equal("4.4.2.1", sink.messages[1].header.gameversion);
+        Assert.Equal("r335000/r0 ", sink.messages[1].header.gamebuild);
+        Assert.Null(sink.messages[1].prepared.message["horizons"]);
+        Assert.Null(sink.messages[1].prepared.message["odyssey"]);
+
+        // 2: Outfitting before LoadGame uses 4.4.2.1, takes Horizons from file, and omits unknown odyssey.
+        Assert.Equal("Outfitting", sink.messages[2].prepared.eventName);
+        Assert.Equal("4.4.2.1", sink.messages[2].header.gameversion);
+        Assert.True(sink.messages[2].prepared.message.Value<bool>("horizons"));
+        Assert.Null(sink.messages[2].prepared.message["odyssey"]);
+
+        // 3: Location after LoadGame carries 4.4.2.1 and both true flags.
+        Assert.Equal("Location", sink.messages[3].prepared.eventName);
+        Assert.Equal("4.4.2.1", sink.messages[3].header.gameversion);
+        Assert.True(sink.messages[3].prepared.message.Value<bool>("horizons"));
+        Assert.True(sink.messages[3].prepared.message.Value<bool>("odyssey"));
+
+        // 4: Docked after part:2 continuation Fileheader keeps flags/location and has no injected Body/BodyType.
+        Assert.Equal("Docked", sink.messages[4].prepared.eventName);
+        Assert.Equal("4.4.2.1", sink.messages[4].header.gameversion);
+        Assert.True(sink.messages[4].prepared.message.Value<bool>("horizons"));
+        Assert.True(sink.messages[4].prepared.message.Value<bool>("odyssey"));
+        Assert.Null(sink.messages[4].prepared.message["Body"]);
+        Assert.Null(sink.messages[4].prepared.message["BodyType"]);
+
+        // 5: Legacy LoadGame without build clears old gamebuild and omits odyssey.
+        Assert.Equal("FSDJump", sink.messages[5].prepared.eventName);
+        Assert.Equal("3.8.0.2100", sink.messages[5].header.gameversion);
+        Assert.Equal(string.Empty, sink.messages[5].header.gamebuild);
+        Assert.True(sink.messages[5].prepared.message.Value<bool>("horizons"));
+        Assert.Null(sink.messages[5].prepared.message["odyssey"]);
+    }
+
+    [Fact]
+    public void FileheaderReportingBetaClientStopsTheActiveSession()
+    {
+        var sink = new RecordingSink();
+        var logs = new List<string>();
+        using var session = createSession(sink, "Commander A", location("System A", 123), logs.Add);
+
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-08T12:00:00Z","event":"Fileheader","part":1,"Odyssey":true,"gameversion":"4.5.0.0 Beta","build":"r340000/r0 "}
+            """));
+        session.onJournalEntry(JObject.Parse(
+            """
+            {"timestamp":"2026-11-08T12:00:01Z","event":"LoadGame","Commander":"Commander A","Horizons":true,"Odyssey":true,"gameversion":"4.4.2.1","build":"r335000/r0 "}
+            """));
+        session.onJournalEntry(jump("System A", 123));
+
+        Assert.Empty(sink.messages);
+        Assert.Contains(logs, line => line.Contains("beta/alpha", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

@@ -292,6 +292,33 @@ public sealed class EddnMessageBuilderTests
     }
 
     [Fact]
+    public void DockedDoesNotInjectBodyOrBodyTypeFromTrackedPlanet()
+    {
+        var raw = JObject.Parse(
+            """
+            {"timestamp":"2026-11-10T12:00:00Z","event":"Docked","StarSystem":"Test A","SystemAddress":123,"MarketID":3228342528,"StationName":"Test Port","StationType":"Orbis"}
+            """);
+
+        Assert.True(EddnMessageSanitizer.tryBuildJournal(
+            raw,
+            context(statusBody: "Test A 1", trackedBody: "Test A 1", trackedBodyId: 4),
+            out var prepared,
+            out var reason), reason);
+        Assert.Null(prepared!.message["Body"]);
+        Assert.Null(prepared.message["BodyType"]);
+
+        raw["Body"] = "Test A 1";
+        raw["BodyType"] = "Planet";
+        Assert.True(EddnMessageSanitizer.tryBuildJournal(
+            raw,
+            context(statusBody: "Test A 1", trackedBody: "Test A 1", trackedBodyId: 4),
+            out var withJournalBody,
+            out reason), reason);
+        Assert.Equal("Test A 1", withJournalBody!.message.Value<string>("Body"));
+        Assert.Equal("Planet", withJournalBody.message.Value<string>("BodyType"));
+    }
+
+    [Fact]
     public void UnknownExpansionFlagsAreOmittedFromTheMessage()
     {
         var raw = JObject.Parse(
@@ -764,7 +791,6 @@ public sealed class EddnMessageBuilderTests
             statusBody,
             trackedBody,
             trackedBodyId,
-            trackedBodyId.HasValue ? "Planet" : null,
             status);
     }
 
