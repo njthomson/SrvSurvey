@@ -389,6 +389,7 @@ namespace SrvSurvey
             public bool currentBoxelSearchStatus = true;
             public bool showNextBoxelToSearch = true;
             public bool showScreenshot = true;
+            public bool showAssignedLandingPad = true;
         }
     }
 }

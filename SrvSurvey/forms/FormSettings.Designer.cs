@@ -35,7 +35,8 @@ namespace SrvSurvey
             ListViewItem listViewItem2 = new ListViewItem("Mission remaining cargo count");
             ListViewItem listViewItem3 = new ListViewItem("Boxel search status");
             ListViewItem listViewItem4 = new ListViewItem("Next boxel to search");
-            ListViewItem listViewItem5 = new ListViewItem("Screenshot taken");
+            ListViewItem listViewItem5 = new ListViewItem("Shown assigned landing pad");
+            ListViewItem listViewItem6 = new ListViewItem("Screenshot taken");
             panel1 = new Panel();
             btnSave = new DrawButton();
             btnCancel = new DrawButton();
@@ -3586,11 +3587,13 @@ namespace SrvSurvey
             listViewItem4.StateImageIndex = 0;
             listViewItem4.Tag = "showNextBoxelToSearch";
             listViewItem5.StateImageIndex = 0;
-            listViewItem5.Tag = "showScreenshot";
-            listView1.Items.AddRange(new ListViewItem[] { listViewItem1, listViewItem2, listViewItem3, listViewItem4, listViewItem5 });
+            listViewItem5.Tag = "showAssignedLandingPad";
+            listViewItem6.StateImageIndex = 0;
+            listViewItem6.Tag = "showScreenshot";
+            listView1.Items.AddRange(new ListViewItem[] { listViewItem1, listViewItem2, listViewItem3, listViewItem4, listViewItem5, listViewItem6 });
             listView1.Location = new Point(12, 331);
             listView1.Name = "listView1";
-            listView1.Size = new Size(400, 107);
+            listView1.Size = new Size(444, 107);
             listView1.TabIndex = 39;
             listView1.Tag = "allowNotifications";
             listView1.UseCompatibleStateImageBehavior = false;

@@ -2393,7 +2393,7 @@ namespace SrvSurvey.game
             if (Game.settings.useExternalData)
                 this.fetchSystemData(entry.StarSystem, entry.SystemAddress);
 
-            if (this.cmdrColony.shouldWatchShips(this)) 
+            if (this.cmdrColony.shouldWatchShips(this))
                 this.cmdrColony.startShipWatching();
         }
 
@@ -2874,6 +2874,9 @@ namespace SrvSurvey.game
             // fetch fresh data if we have any projects on the go or this is a construction site
             if (Game.settings.buildProjects_TEST && (this.cmdrColony.projects.Any() || ColonyData.isConstructionSite(entry.StationName)))
                 Task.Delay(4000).ContinueWith((t) => this.cmdrColony.fetchLatest()).justDoIt();
+
+            if (Game.settings.allowNotifications.showAssignedLandingPad)
+                PlotFloatie.showMessage($"Assigned landing pad: {entry.LandingPad}"); // TODO: localize
 
             // stop here if not an Odyssey settlement
             if (entry.StationType != StationType.OnFootSettlement || systemData == null) return;
