@@ -1405,7 +1405,7 @@ namespace SrvSurvey.game
                 FormShowCodex.update();
                 FormPredictions.refresh();
                 Program.invalidateActivePlotters();
-                PlotBase2.invalidate(nameof(PlotBioSystem), nameof(PlotBioStatus));
+                PlotBase2.invalidate(nameof(PlotBioSystem), nameof(PlotBioStatus), nameof(PlotFSS));
 
                 if (checkForMissedPredictions)
                 {

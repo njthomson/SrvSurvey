@@ -74,7 +74,6 @@ namespace SrvSurvey
 
             FlatButton.applyGameTheme(btnExpandAll, btnCollapseAll, btnCurrentBody);
 
-            this.prepNodes();
             this.lastCurrentBodyName = game.systemBody?.name;
 
             // Not themed - this is always dark.
@@ -119,6 +118,8 @@ namespace SrvSurvey
 
             Game.update += Game_update;
             Program.defer(() => btnCurrentBody.Focus());
+
+            this.prepNodes();
         }
 
         private void Game_update(GameMode newMode, bool force)
@@ -242,6 +243,7 @@ namespace SrvSurvey
             }
             finally
             {
+                if (tree.Nodes.Count > 0) tree.Nodes[0].EnsureVisible();
                 tree.doNotPaint = false;
                 Game.log("FormPredictions.prepNodes() end");
                 tree.Show();

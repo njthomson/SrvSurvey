@@ -578,7 +578,7 @@ namespace SrvSurvey.game
         [JsonIgnore]
         private HashSet<string>? _starCodes;
 
-        public void invalidateBioContext ()
+        public void invalidateBioContext()
         {
             _starCodes = null;//Force system info to be recomputed
         }
@@ -2412,13 +2412,13 @@ namespace SrvSurvey.game
             return false;
         }
 
-            [JsonIgnore]
-            public List<SystemBody> parentBodies => this.parents?
-                .Select(p => this.system.bodies.Find(b => b.id == p.id))
-                .Where(b => b != null)
-                .Cast<SystemBody>()
-                .ToList()
-                ?? new();
+        [JsonIgnore]
+        public List<SystemBody> parentBodies => this.parents?
+            .Select(p => this.system.bodies.Find(b => b.id == p.id))
+            .Where(b => b != null)
+            .Cast<SystemBody>()
+            .ToList()
+            ?? new();
 
         public double getRelativeBrightness(SystemBody star)
         {
@@ -2430,7 +2430,7 @@ namespace SrvSurvey.game
             }
 
             // Luminosity term: L ∝ (R * T^2)^2
-            var radiusTemp2 = (double) star.radius * star.surfaceTemperature * star.surfaceTemperature;
+            var radiusTemp2 = (double)star.radius * star.surfaceTemperature * star.surfaceTemperature;
 
             var commonParent = this.getCommonParent(star);
             var meanInv = OrbitIntegrator.meanInverseSquare(this, star, commonParent);
@@ -2871,7 +2871,7 @@ namespace SrvSurvey.game
                 }
                 bool discoveredInRegion = this.entryId == 0 ? false : Game.activeGame?.cmdrCodex?.isDiscoveredInRegion(this.entryId, Game.activeGame.cmdr.galacticRegion) ?? false;
                 bool isFirstDiscovered = Game.activeGame?.cmdrCodex?.isPersonalFirstDiscovery(this.entryId, this.body.system.address, this.body.id) ?? false;
-                return (!discoveredInRegion && Game.settings.highlightRegionalFirsts) || this.isNewEntry || isFirstDiscovered;
+                return (!discoveredInRegion && Game.settings.highlightRegionalFirsts) || isFirstDiscovered;
             }
         }
 
