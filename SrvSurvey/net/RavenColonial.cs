@@ -236,25 +236,34 @@ class RavenColonial
         return obj;
     }
 
-    public async Task<FleetCarrier?> setFCMarketOrders(string fid, MarketFile marketFile)
+    public async Task<FleetCarrier?> patchFC(string fid, long marketId, MarketFile? marketFile)
     {
-        Game.log($"RCC.setFCMarketOrders: {marketFile.MarketId}");
+        Game.log($"RCC.setFCMarketOrders: {marketFile?.MarketId}");
 
         var data = new PatchFC();
-        data.buying = marketFile.Items
-            .Where(x => x.Demand > 0)
-            .Select(x => new PatchFC.MarketOrder { name = x.Name.Substring(1).Replace("_name;", ""), price = x.SellPrice, outstanding = x.Demand })
-            .ToArray();
-        data.selling = marketFile.Items
-            .Where(x => x.BuyPrice > 0)
-            .Select(x => new PatchFC.MarketOrder { name = x.Name.Substring(1).Replace("_name;", ""), price = x.BuyPrice, total = x.Stock })
-            .ToArray();
+        if (marketFile != null)
+        {
+            data.buying = marketFile.Items
+                .Where(x => x.Demand > 0)
+                .Select(x => new PatchFC.MarketOrder { name = x.Name.Substring(1).Replace("_name;", ""), price = x.SellPrice, outstanding = x.Demand })
+                .ToArray();
+            data.selling = marketFile.Items
+                .Where(x => x.BuyPrice > 0)
+                .Select(x => new PatchFC.MarketOrder { name = x.Name.Substring(1).Replace("_name;", ""), price = x.BuyPrice, total = x.Stock })
+                .ToArray();
+        }
+
+        if (Game.activeGame?.systemData != null)
+        {
+            data.systemName = Game.activeGame.systemData.name;
+            data.id64 = Game.activeGame.systemData.address;
+        }
 
         var json1 = JsonConvert.SerializeObject(data);
         var body = new StringContent(json1, Encoding.Default, "application/json");
         body.Headers.addIf("rcc-key", this.getApiKey(fid));
 
-        var url = $"{svcUri}/api/fc/{Uri.EscapeDataString(marketFile.MarketId.ToString())}";
+        var url = $"{svcUri}/api/fc/{Uri.EscapeDataString(marketId.ToString())}";
         var response = await RavenColonial.client.PatchAsync(url, body);
         if (!response.IsSuccessStatusCode)
         {
@@ -1193,6 +1202,10 @@ public class PatchFC
     public MarketOrder[] buying;
     [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.Ignore)]
     public MarketOrder[] selling;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.Ignore)]
+    public string? systemName;
+    [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.Ignore)] 
+    public long? id64;
 
     public class MarketOrder
     {

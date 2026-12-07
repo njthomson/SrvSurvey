@@ -2838,6 +2838,14 @@ namespace SrvSurvey.game
 
         private void onJournalEntry(DockingRequested entry)
         {
+            // if this is a colonisation linked FC, trigger an update if the location is different
+            if (this.cmdrColony.linkedFCs.ContainsKey(entry.MarketID))
+            {
+                Game.rcc.patchFC(cmdrColony.fid, entry.MarketID, null)
+                    .continueOnMain(null, x => Game.log($"Updated location for FC: {entry.StationName} ({entry.MarketID})"))
+                    .@catch(ex => Game.log($"Failed to update FC location: {ex.Message}\r\n{ex.StackTrace}"));
+            }
+
             // stop here if not an Odyssey settlement
             if (entry.StationType != StationType.OnFootSettlement) return;
             if (this.systemStation == null || this.systemStation.marketId != entry.MarketID)
