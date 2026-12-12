@@ -647,14 +647,44 @@ namespace SrvSurvey
 
     public class CarrierJumpRequest : JournalEntry
     {
-        // { "timestamp":"2023-12-01T05:49:05Z", "event":"CarrierJumpRequest", "CarrierID":3708733696, "SystemName":"Synuefe OR-D c15-8", "Body":"Synuefe OR-D c15-8", "SystemAddress":2283613950594, "BodyID":0, "DepartureTime":"2023-12-01T06:05:10Z" }
+        // { "timestamp":"2026-12-08T22:37:30Z", "event":"CarrierJumpRequest", "CarrierType":"FleetCarrier", "CarrierID":3711680768, "SystemName":"Synuefe IA-P c22-2", "Body":"Synuefe IA-P c22-2 A", "SystemAddress":634883281602, "BodyID":1, "DepartureTime":"2026-12-08T22:53:10Z" }
 
+        public string CarrierType;
         public long CarrierID;
         public string SystemName;
         public string Body;
         public long SystemAddress;
         public int BodyID;
         public DateTimeOffset DepartureTime;
+    }
+
+    public class CarrierJumpCancelled : JournalEntry
+    {
+        // { "timestamp":"2026-12-08T22:39:03Z", "event":"CarrierJumpCancelled", "CarrierType":"FleetCarrier", "CarrierID":3711680768 }
+
+        public string CarrierType;
+        public long CarrierID;
+    }
+
+    public class CarrierStats : JournalEntry
+    {
+        // { "timestamp":"2026-12-08T22:30:17Z", "event":"CarrierStats", "CarrierID":3711680768, "CarrierType":"FleetCarrier", "Callsign":"T8M-99X", "Name":"[RCCN] Vectis Aetheris", "DockingAccess":"squadronfriends", "AllowNotorious":true, "FuelLevel":717, "JumpRangeCurr":500.000000, "JumpRangeMax":500.000000, "PendingDecommission":false, "SpaceUsage":{ "TotalCapacity":25000, "Crew":680, "Cargo":11381, "CargoSpaceReserved":0, "ShipPacks":0, "ModulePacks":0, "FreeSpace":12939 }, "Finance":{ "CarrierBalance":728266511, "ReserveBalance":0, "AvailableBalance":728266511, "ReservePercent":0, "TaxRate_refuel":0, "TaxRate_repair":0 }, "Crew":[ { "CrewRole":"BlackMarket", "Activated":false }, { "CrewRole":"Captain", "Activated":true, "Enabled":true, "CrewName":"Anderson Contreras" }, { "CrewRole":"Refuel", "Activated":true, "Enabled":true, "CrewName":"Horacio Pena" }, { "CrewRole":"Repair", "Activated":true, "Enabled":true, "CrewName":"Cara Bentley" }, { "CrewRole":"Rearm", "Activated":false }, { "CrewRole":"Commodities", "Activated":true, "Enabled":true, "CrewName":"Reese Rios" }, { "CrewRole":"VoucherRedemption", "Activated":false }, { "CrewRole":"Exploration", "Activated":false }, { "CrewRole":"Shipyard", "Activated":false }, { "CrewRole":"Outfitting", "Activated":false }, { "CrewRole":"CarrierFuel", "Activated":true, "Enabled":true, "CrewName":"Havana Barron" }, { "CrewRole":"VistaGenomics", "Activated":false }, { "CrewRole":"PioneerSupplies", "Activated":false }, { "CrewRole":"Bartender", "Activated":false } ], "ShipPacks":[  ], "ModulePacks":[  ] }
+
+        public long CarrierID;
+        public string CarrierType;
+        public string Callsign;
+        public string Name;
+        public string DockingAccess;
+        public bool AllowNotorious;
+        public int FuelLevel;
+        public double JumpRangeCurr;
+        public double JumpRangeMax;
+        public bool PendingDecommission;
+        // TODO: SpaceUsage
+        // TODO: Finance
+        // TODO: Crew
+        // TODO: ShipPacks
+        // TODO: ModulePacks
     }
 
     public class Shutdown : JournalEntry

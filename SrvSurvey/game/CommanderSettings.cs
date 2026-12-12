@@ -162,6 +162,8 @@ namespace SrvSurvey.game
         public double[] starPos;
         public string galacticRegion = "$Codex_RegionName_18;"; // default to Inner Orion Spur
         public long currentMarketId;
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore, DefaultValueHandling = DefaultValueHandling.IgnoreAndPopulate)]
+        public List<FCJumpData>? fcJumpTime;
 
         public string? lastOrganicScan;
         public BioScan? scanOne;
@@ -471,5 +473,14 @@ namespace SrvSurvey.game
         NotStarted,
         Active,
         Complete,
+    }
+
+    public class FCJumpData
+    {
+        public string name;
+        public long marketID;
+        public DateTimeOffset start;
+        public DateTimeOffset end;
+        public bool cooldown;
     }
 }

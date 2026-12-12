@@ -31,12 +31,12 @@ namespace SrvSurvey
         {
             components = new System.ComponentModel.Container();
             System.ComponentModel.ComponentResourceManager resources = new System.ComponentModel.ComponentResourceManager(typeof(FormSettings));
-            ListViewItem listViewItem1 = new ListViewItem("Materials count after pickup");
-            ListViewItem listViewItem2 = new ListViewItem("Mission remaining cargo count");
-            ListViewItem listViewItem3 = new ListViewItem("Boxel search status");
-            ListViewItem listViewItem4 = new ListViewItem("Next boxel to search");
-            ListViewItem listViewItem5 = new ListViewItem("Shown assigned landing pad");
-            ListViewItem listViewItem6 = new ListViewItem("Screenshot taken");
+            ListViewItem listViewItem7 = new ListViewItem("Materials count after pickup");
+            ListViewItem listViewItem8 = new ListViewItem("Mission remaining cargo count");
+            ListViewItem listViewItem9 = new ListViewItem("Boxel search status");
+            ListViewItem listViewItem10 = new ListViewItem("Next boxel to search");
+            ListViewItem listViewItem11 = new ListViewItem("Shown assigned landing pad");
+            ListViewItem listViewItem12 = new ListViewItem("Screenshot taken");
             panel1 = new Panel();
             btnSave = new DrawButton();
             btnCancel = new DrawButton();
@@ -274,6 +274,7 @@ namespace SrvSurvey
             menuCodexChange = new ToolStripMenuItem();
             menuCodexReset = new ToolStripMenuItem();
             menuClearCodexCache = new ToolStripMenuItem();
+            checkBox211 = new CheckBox2();
             panel1.SuspendLayout();
             tabPage1.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)pictureBox6).BeginInit();
@@ -3365,6 +3366,7 @@ namespace SrvSurvey
             // 
             tabPage8.BackColor = SystemColors.Control;
             tabPage8.BorderStyle = BorderStyle.Fixed3D;
+            tabPage8.Controls.Add(checkBox211);
             tabPage8.Controls.Add(linkLabel4);
             tabPage8.Controls.Add(checkBox210);
             tabPage8.Controls.Add(checkBox53);
@@ -3578,19 +3580,19 @@ namespace SrvSurvey
             // listView1
             // 
             listView1.CheckBoxes = true;
-            listViewItem1.StateImageIndex = 0;
-            listViewItem1.Tag = "materialCountAfterPickup";
-            listViewItem2.StateImageIndex = 0;
-            listViewItem2.Tag = "cargoMissionRemaining";
-            listViewItem3.StateImageIndex = 0;
-            listViewItem3.Tag = "currentBoxelSearchStatus";
-            listViewItem4.StateImageIndex = 0;
-            listViewItem4.Tag = "showNextBoxelToSearch";
-            listViewItem5.StateImageIndex = 0;
-            listViewItem5.Tag = "showAssignedLandingPad";
-            listViewItem6.StateImageIndex = 0;
-            listViewItem6.Tag = "showScreenshot";
-            listView1.Items.AddRange(new ListViewItem[] { listViewItem1, listViewItem2, listViewItem3, listViewItem4, listViewItem5, listViewItem6 });
+            listViewItem7.StateImageIndex = 0;
+            listViewItem7.Tag = "materialCountAfterPickup";
+            listViewItem8.StateImageIndex = 0;
+            listViewItem8.Tag = "cargoMissionRemaining";
+            listViewItem9.StateImageIndex = 0;
+            listViewItem9.Tag = "currentBoxelSearchStatus";
+            listViewItem10.StateImageIndex = 0;
+            listViewItem10.Tag = "showNextBoxelToSearch";
+            listViewItem11.StateImageIndex = 0;
+            listViewItem11.Tag = "showAssignedLandingPad";
+            listViewItem12.StateImageIndex = 0;
+            listViewItem12.Tag = "showScreenshot";
+            listView1.Items.AddRange(new ListViewItem[] { listViewItem7, listViewItem8, listViewItem9, listViewItem10, listViewItem11, listViewItem12 });
             listView1.Location = new Point(12, 331);
             listView1.Name = "listView1";
             listView1.Size = new Size(444, 107);
@@ -3701,6 +3703,19 @@ namespace SrvSurvey
             menuClearCodexCache.Text = "Clear cached images";
             menuClearCodexCache.ToolTipText = "Remove cached images.";
             menuClearCodexCache.Click += menuClearCodexCache_Click;
+            // 
+            // checkBox211
+            // 
+            checkBox211.AutoSize = true;
+            checkBox211.CheckColor = SystemColors.ControlText;
+            checkBox211.LineColor = SystemColors.ActiveBorder;
+            checkBox211.Location = new Point(427, 82);
+            checkBox211.Name = "checkBox211";
+            checkBox211.Size = new Size(235, 19);
+            checkBox211.TabIndex = 53;
+            checkBox211.Tag = "autoShowPlotJumpFC";
+            checkBox211.Text = "Track Fleet Carrier jumps (Experimental)";
+            checkBox211.UseVisualStyleBackColor = true;
             // 
             // FormSettings
             // 
@@ -4028,5 +4043,6 @@ namespace SrvSurvey
         private LinkLabel linkLabel4;
         private DrawButton btnSetApiKeyRCC;
         private DrawButton btnSetApiKeyInara;
+        private CheckBox2 checkBox211;
     }
 }

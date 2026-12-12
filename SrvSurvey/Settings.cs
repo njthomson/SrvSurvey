@@ -77,6 +77,7 @@ namespace SrvSurvey
         public bool autoShowPlotMiniTrack = true;
         public bool autoShowPlotMiniTrackRhino = true;        
         public bool autoShowPlotStationInfo_TEST = true;
+        public bool autoShowPlotJumpFC = true;
         public bool autoShowFloatie_TEST = true;
         public bool autoShowFootCombat_TEST = false;
 

@@ -1372,6 +1372,55 @@ namespace SrvSurvey.game
             }
         }
 
+        private void onJournalEntry(CarrierJumpRequest entry)
+        {
+            var name = journals?.FindEntryByType<CarrierStats>(-1, true)?.Callsign;
+            if (name == null)
+            {
+                Game.log($"CarrierJumpRequest: no CarrierStats found yet?");
+                return;
+            }
+
+            // FC jump has been scheduled - start showing the timer
+            cmdr.fcJumpTime ??= [];
+            var match = cmdr.fcJumpTime.FirstOrDefault(x => x.marketID == entry.CarrierID);
+            if (match == null)
+            {
+                match = new FCJumpData()
+                {
+                    marketID = entry.CarrierID,
+                };
+                cmdr.fcJumpTime.Add(match);
+            }
+            match.name = name;
+            match.start = entry.timestamp;
+            match.end = entry.DepartureTime;
+            match.cooldown = false;
+
+            cmdr.Save();
+
+            if (Game.settings.autoShowPlotJumpFC)
+                PlotBase2.add(this, PlotJumpFC.def);
+        }
+
+        private void onJournalEntry(CarrierJumpCancelled entry)
+        {
+            // ignore if we don't have a jump time for this carrier
+            if (cmdr.fcJumpTime == null) return;
+
+            var match = cmdr.fcJumpTime.FirstOrDefault(x => x.marketID == entry.CarrierID);
+            if (match == null) return;
+
+            // mark jump as cooling down
+            match.cooldown = true;
+            match.start = entry.timestamp;
+            match.end = entry.timestamp.AddMinutes(1);
+            cmdr.Save();
+
+            if (Game.settings.autoShowPlotJumpFC)
+                PlotBase2.add(this, PlotJumpFC.def);
+        }
+
         private void onJournalEntry(CarrierJump entry)
         {
             // Carrier Jump completed
@@ -1381,6 +1430,18 @@ namespace SrvSurvey.game
             // update route progress?
             if (cmdr.route?.active == true)
                 cmdr.route.setNextHop(StarRef.from(entry));
+
+            var match = cmdr.fcJumpTime?.FirstOrDefault(x => x.marketID == entry.MarketID);
+            if (match != null)
+            {
+                match.start = match.end;
+                match.end = match.end.AddSeconds(290); // 4m 50s cooldown
+                match.cooldown = true;
+                cmdr.Save();
+
+                if (Game.settings.autoShowPlotJumpFC)
+                    PlotBase2.add(this, PlotJumpFC.def);
+            }
 
             this.setLocations(entry);
         }
@@ -2234,7 +2295,6 @@ namespace SrvSurvey.game
             {
                 // would this ever happen?
                 Game.log($"setLocations: FSDJump/Carrier is a planet?!");
-                Debugger.Break();
 
                 cmdr.currentBody = entry.Body;
                 cmdr.currentBodyId = entry.BodyID;
@@ -2550,7 +2610,7 @@ namespace SrvSurvey.game
 
                 Task.WhenAll(taskSpansh, taskEDSM, taskCanonnPoi, taskCanonnStations).ContinueWith(response =>
                 {
-                    this.fetchSystemDataEnd(shouldRefreshGuardianSystemStatus);
+                    Program.defer(() => this.fetchSystemDataEnd(shouldRefreshGuardianSystemStatus));
                 });
 
                 // measure distance to closest nebula

@@ -98,6 +98,7 @@ namespace SrvSurvey.widgets
 
             public static Pen cyanDark1 = cyanDark.toPen(1);
             public static Pen cyanDark2 = cyanDark.toPen(2);
+            public static Pen cyanDark3r = cyanDark.toPen(3, LineCap.Round);
 
             public static Pen black1 = Color.Black.toPen(1);
             public static Pen black2 = Color.Black.toPen(2);
@@ -106,7 +107,7 @@ namespace SrvSurvey.widgets
             public static Pen blackish4 = Color.FromArgb(100, C.black).toPen(4);
 
             public static Pen red1 = red.toPen(1);
-            public static Pen red2 = red.toPen(2);
+            //public static Pen red2 = red.toPen(2);
             public static Pen red3r = red.toPen(3, LineCap.Round);
 
             public static Pen redDark1 = redDark.toPen(1);
@@ -131,11 +132,13 @@ namespace SrvSurvey.widgets
             //public static Brush orangeDarker = C.orangeDarker.toBrush();
             public static Brush cyan = C.cyan.toBrush();
             public static Brush cyanDark = C.cyanDark.toBrush();
+            public static Brush cyanDarker = C.cyanDarker.toBrush();
 
             public static Brush black = Color.Black.toBrush();
             public static Brush red = C.red.toBrush();
-            public static Brush yellow = C.yellow.toBrush();
-            public static Brush green = C.green.toBrush();
+            public static Brush redDark = C.redDark.toBrush();
+            //public static Brush yellow = C.yellow.toBrush();
+            //public static Brush green = C.green.toBrush();
             public static Brush grey = C.grey.toBrush();
 
             public static Brush menuGold = C.menuGold.toBrush();
