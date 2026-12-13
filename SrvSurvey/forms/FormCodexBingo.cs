@@ -16,13 +16,13 @@ namespace SrvSurvey
         private Dictionary<string, string> edAstroLinks = new()
         {
             { "root", "https://edastro.com/mapcharts/codex.html" },
-            { "*Anomaly", "https://edastro.b-cdn.net/mapcharts/codex/codex-anomalies-regions.jpg" },
-            { "*Mollusc", "https://edastro.b-cdn.net/mapcharts/codex/codex-molluscs-regions.jpg" },
-            { "Lagrange*", "https://edastro.b-cdn.net/mapcharts/codex/codex-lagrangeclouds-regions.jpg" },
-            { "Storm*", "https://edastro.b-cdn.net/mapcharts/codex/codex-lagrangeclouds-regions.jpg" },
-            { "*Crystals", "https://edastro.b-cdn.net/mapcharts/codex/codex-crystals-regions.jpg" },
-            { "Guardian", "https://edastro.b-cdn.net/mapcharts/codex/codex-aliens-regions.jpg" },
-            { "Thargoid", "https://edastro.b-cdn.net/mapcharts/codex/codex-aliens-regions.jpg" },
+            { "*Anomaly", "https://edastro.com/mapcharts/codex/codex-anomalies-regions.jpg" },
+            { "*Mollusc", "https://edastro.com/mapcharts/codex/codex-molluscs-regions.jpg" },
+            { "Lagrange*", "https://edastro.com/mapcharts/codex/codex-lagrangeclouds-regions.jpg" },
+            { "Storm*", "https://edastro.com/mapcharts/codex/codex-lagrangeclouds-regions.jpg" },
+            { "*Crystals", "https://edastro.com/mapcharts/codex/codex-crystals-regions.jpg" },
+            { "Guardian", "https://edastro.com/mapcharts/codex/codex-aliens-regions.jpg" },
+            { "Thargoid", "https://edastro.com/mapcharts/codex/codex-aliens-regions.jpg" },
         };
 
         private Brush treeBackBrush;
@@ -432,7 +432,7 @@ namespace SrvSurvey
             // some special cases
             if (genusName.EndsWith("anemone")) genusName = "anemone";
 
-            var url = $"https://edastro.b-cdn.net/mapcharts/organic/organic-{Uri.EscapeDataString(genusName)}-regions.jpg";
+            var url = $"https://edastro.com/mapcharts/organic/organic-{Uri.EscapeDataString(genusName)}-regions.jpg";
             Util.openLink(url);
         }
 
