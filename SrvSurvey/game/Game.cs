@@ -1928,10 +1928,13 @@ namespace SrvSurvey.game
                     || entry.ResourcesRequired
                         .Any(r => r.ProvidedAmount != lastColonisationConstructionDepot.ResourcesRequired.FirstOrDefault(m => m.Name == r.Name)?.ProvidedAmount);
 
-                if (changed && systemData != null)
+                var systemAddress = systemData?.address
+                    ?? (lastDocked?.MarketID == entry.MarketID ? lastDocked.SystemAddress : 0);
+
+                if (changed && systemAddress > 0)
                 {
                     this.lastColonisationConstructionDepot = entry;
-                    cmdrColony.updateNeeds(entry, systemData.address);
+                    cmdrColony.updateNeeds(entry, systemAddress);
                 }
             }
 
