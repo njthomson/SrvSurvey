@@ -1393,8 +1393,8 @@ namespace SrvSurvey.game
                 cmdr.fcJumpTime.Add(match);
             }
             match.name = name;
-            match.start = entry.timestamp;
-            match.end = entry.DepartureTime;
+            match.start = DateTimeOffset.UtcNow;
+            match.end = match.start + (entry.DepartureTime - entry.timestamp);
             match.cooldown = false;
 
             cmdr.Save();
@@ -1413,8 +1413,8 @@ namespace SrvSurvey.game
 
             // mark jump as cooling down
             match.cooldown = true;
-            match.start = entry.timestamp;
-            match.end = entry.timestamp.AddMinutes(1);
+            match.start = DateTimeOffset.UtcNow;
+            match.end = match.start.AddMinutes(1);
             cmdr.Save();
 
             if (Game.settings.autoShowPlotJumpFC)
@@ -1432,7 +1432,7 @@ namespace SrvSurvey.game
                 cmdr.route.setNextHop(StarRef.from(entry));
 
             var match = cmdr.fcJumpTime?.FirstOrDefault(x => x.marketID == entry.MarketID);
-            if (match != null)
+            if (match != null && !match.cooldown)
             {
                 match.start = match.end;
                 match.end = match.end.AddSeconds(290); // 4m 50s cooldown
