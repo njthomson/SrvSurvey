@@ -22,7 +22,7 @@ namespace SrvSurvey.plotters
             return Game.settings.autoShowPlotJumpFC
                 // NOT suppressed by buildProjectsSuppressOtherOverlays
                 && game.cmdr.fcJumpTime?.Count > 0
-                && game.isMode(GameMode.CarrierMgmt, GameMode.InternalPanel, GameMode.ExternalPanel, GameMode.CommsPanel, GameMode.RolePanel, GameMode.SuperCruising, GameMode.InTaxi)
+                && game.isMode(GameMode.CarrierMgmt, GameMode.InternalPanel, GameMode.ExternalPanel, GameMode.CommsPanel, GameMode.RolePanel, GameMode.Flying, GameMode.SuperCruising, GameMode.InTaxi)
                 ;
         }
 
