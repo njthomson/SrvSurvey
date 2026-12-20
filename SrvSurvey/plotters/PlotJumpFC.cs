@@ -80,7 +80,7 @@ namespace SrvSurvey.plotters
 
         private void drawCooldown(Graphics g, TextCursor tt, float x, FCJumpData data)
         {
-            var remaining = data.end.Subtract(DateTimeOffset.UtcNow.AddSeconds(-2)); // Why is the game counter off by 2 seconds? Who knows...
+            var remaining = data.end.Subtract(DateTimeOffset.UtcNow);
             if (remaining.TotalSeconds < 0)
             {
                 // remove ourselves
@@ -129,7 +129,7 @@ namespace SrvSurvey.plotters
 
         private void drawPreJump(Graphics g, TextCursor tt, float x, FCJumpData data)
         {
-            var remaining = data.end.Subtract(DateTimeOffset.UtcNow.AddSeconds(-2)); // Why is the game counter off by 2 seconds? Who knows...
+            var remaining = data.end.Subtract(DateTimeOffset.UtcNow);
             if (remaining.TotalSeconds < 0)
             {
                 // switch to cooldown
