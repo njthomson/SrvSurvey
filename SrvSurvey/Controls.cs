@@ -830,27 +830,43 @@ namespace SrvSurvey
             set
             {
                 if (_button != null && !this.DesignMode)
+                {
                     _button.MouseDown -= _button_MouseDown;
+                    _button.Click -= _button_Click;
+                }
 
                 _button = value;
 
                 if (_button != null && !this.DesignMode)
+                {
                     _button.MouseDown += _button_MouseDown;
+                    _button.Click += _button_Click;
+                }
             }
         }
 
+        private bool menuVisibleOnMouseDown;
+
         private void _button_MouseDown(object? sender, MouseEventArgs e)
+        {
+            // remember if this press is closing an open menu, so the following Click does not re-open it
+            menuVisibleOnMouseDown = menuVisible;
+        }
+
+        private void _button_Click(object? sender, EventArgs e)
         {
             if (this.DesignMode) return;
 
-            Game.log($"menuVisible: {menuVisible}, _button: {_button}");
+            Game.log($"menuVisible: {menuVisible}, menuVisibleOnMouseDown: {menuVisibleOnMouseDown}, _button: {_button}");
 
-            if (!menuVisible && _button != null)
+            // open on Click (not MouseDown) so the release of the same press cannot land on a menu item
+            var closing = menuVisibleOnMouseDown;
+            menuVisibleOnMouseDown = false;
+            if (!closing && !menuVisible && _button != null)
             {
                 this.ShowOnTarget();
                 //_button.Text = "⏶";
                 this.menuVisible = true;
-                this.Capture = true;
             }
         }
 
