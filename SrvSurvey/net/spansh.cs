@@ -256,11 +256,13 @@ namespace SrvSurvey.net
 
             public class Result
             {
+                [JsonConverter(typeof(SpanshSystemNameJsonConverter))]
                 public string destination_system;
                 public double distance;
                 public int efficiency;
                 public Guid job;
                 public string range;
+                [JsonConverter(typeof(SpanshSystemNameJsonConverter))]
                 public string source_system;
                 public List<Jump> system_jumps;
 
@@ -462,6 +464,31 @@ namespace SrvSurvey.net
             Game.log($"Found {results?.count} total hits from: https://spansh.co.uk/bodies/search/{results?.search_reference}/1");
 
             return results;
+        }
+
+        class SpanshSystemNameJsonConverter : JsonConverter
+        {
+            public override bool CanConvert(Type objectType) => objectType == typeof(string);
+
+            public override object? ReadJson(JsonReader reader, Type objectType, object? existingValue, JsonSerializer serializer)
+            {
+                var token = JToken.Load(reader);
+                if (token.Type == JTokenType.Null)
+                    return null;
+                if (token.Type == JTokenType.String)
+                    return token.Value<string>();
+                if (token.Type == JTokenType.Object)
+                    return token["name"]?.Value<string>();
+                throw new JsonSerializationException($"Unexpected token type for Spansh system name: {token.Type}");
+            }
+
+            public override void WriteJson(JsonWriter writer, object? value, JsonSerializer serializer)
+            {
+                if (value == null)
+                    writer.WriteNull();
+                else
+                    writer.WriteValue((string)value);
+            }
         }
     }
 
